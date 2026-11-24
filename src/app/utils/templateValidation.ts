@@ -68,6 +68,11 @@ export function validateTemplatePayload(data: CreateTemplateDto | UpdateTemplate
         if (component.type === 'FOOTER') requireValue(variables.length === 0, 'Footer text cannot contain variables');
       }
       if (component.type === 'HEADER' && ['IMAGE', 'VIDEO', 'DOCUMENT'].includes(component.format || '')) {
+        if (Array.isArray(component.example?.header_handle)) {
+          component.example.header_handle = component.example.header_handle
+            .map((handle: unknown) => typeof handle === 'string' ? handle.trim() : handle)
+            .filter((handle: unknown) => typeof handle === 'string' && handle.length > 0);
+        }
         requireValue(Array.isArray(component.example?.header_handle) && component.example.header_handle.length === 1 &&
           component.example.header_handle.every((handle: unknown) => typeof handle === 'string' && handle.length > 0 && !/\s/.test(handle)),
           'Media header requires exactly one complete Meta resumable-upload handle in example.header_handle, without spaces or newlines. Upload the sample again and use one returned h value.');

@@ -406,8 +406,15 @@ class MetaService {
    * Returns the header handle string (starting with "4::...").
    */
   async uploadTemplateMedia(file: Express.Multer.File, resourceId?: string): Promise<string> {
-    if (!this.credential && (this.useServerFallback || resourceId))
-      return this.withResourceTokenFallback(resourceId || null, client => client.uploadTemplateMedia(file));
+    if (!this.credential && (this.useServerFallback || resourceId)) {
+      try {
+        return await this.withResourceTokenFallback(resourceId || null, client => client.uploadTemplateMedia(file));
+      } catch (err: any) {
+        console.warn('uploadTemplateMedia with resource token failed, falling back to server credentials:', err.response?.data || err.message);
+        const fallbackClient = new MetaService();
+        return await fallbackClient.uploadTemplateMedia(file);
+      }
+    }
     try {
       const fs = require('fs');
       const fileStats = fs.statSync(file.path);
@@ -444,7 +451,7 @@ class MetaService {
         },
       );
 
-      return uploadRes.data.h;
+      return (uploadRes.data?.h || '').trim();
     } catch (error: any) {
       this.rememberAuthorizationFailure(error);
       console.error('Meta API Error - Upload Template Media Handle:', metaSendError(error).diagnostic);
