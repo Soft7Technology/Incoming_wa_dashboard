@@ -202,6 +202,71 @@ test('document builders preserve shared uploads and reject invalid mapped files 
  }
 });
 
+test('document filenames support a common name and per-contact names in both sending paths',async()=>{
+ const components=[{type:'HEADER',format:'DOCUMENT'}];
+ const contacts=[
+  {id:'name-a',phone_number:'+919372597450',phone_number_id:'sender-db',attributes:{file_image_url:'https://example.com/a.pdf',ticket_name:'Alice Ticket.pdf'}},
+  {id:'name-b',phone_number:'+919372597451',phone_number_id:'sender-db',attributes:{file_image_url:'https://example.com/b.pdf',ticket_name:'Bob Ticket.pdf'}},
+ ];
+ for (const [mapping,names] of [
+  [{value:'  Travel Ticket.pdf  '},['Travel Ticket.pdf','Travel Ticket.pdf']],
+  [{field:'attributes.ticket_name'},['Alice Ticket.pdf','Bob Ticket.pdf']],
+  [{field:'attributes.missing_name',fallbackValue:'Ticket.pdf'},['Ticket.pdf','Ticket.pdf']],
+ ]) {
+  const f=fixture({contacts,components});
+  await f.service.createCampaign('u','c',{...payload,parameter_mapping:{
+   header_document_url:{field:'contact.attributes.file_image_url'},header_document_filename:mapping,
+  }});
+  const messages=f.writes.find(row=>row.messages).messages;
+  for(const [i,message] of messages.entries()) {
+   assert.equal(message.template_variables.header_document_filename,names[i]);
+   for(const build of [workerPayloadBuilder(),f.service.buildTemplatePayload.bind(f.service)]) {
+    assert.deepEqual(JSON.parse(JSON.stringify(build({components},message.template_variables,[{type:'document',media_id:'shared',filename:'Unrelated.pdf'}]).components)),[
+     {type:'header',parameters:[{type:'document',document:{link:contacts[i].attributes.file_image_url,filename:names[i]}}]},
+    ]);
+   }
+  }
+ }
+});
+
+test('invalid or missing mapped document filenames reject before persistence and queueing',async()=>{
+ for(const value of [undefined,null,'','  ','../Ticket.pdf','folder\\Ticket.pdf','Ticket\n.pdf','Ticket\u0000.pdf','..','x'.repeat(256)]) {
+  const f=fixture({components:[{type:'HEADER',format:'DOCUMENT'}],contacts:[{
+   id:'invalid-name',phone_number:'+919372597450',phone_number_id:'sender-db',attributes:{filename:value},
+  }]});
+  await assert.rejects(f.service.createCampaign('u','c',{...payload,send_immediately:true,
+   parameter_mapping:{header_document_filename:{field:'attributes.filename'}},media_uploads:[{type:'document',media_id:'shared'}]}),error=>{
+    assert.equal(error.details.code,'CAMPAIGN_DOCUMENT_FILENAME_INVALID');
+    assert.equal(error.details.contact_id,'invalid-name');return true;
+   });
+  assert.deepEqual(f.writes,[]);
+ }
+ for(const components of [[],[{type:'HEADER',format:'IMAGE'}],[{type:'HEADER',format:'VIDEO'}]]) {
+  const f=fixture({components});
+  await assert.rejects(f.service.createCampaign('u','c',{...payload,parameter_mapping:{header_document_filename:{value:'Ticket.pdf'}}}),
+   error=>error.details.code==='CAMPAIGN_DOCUMENT_HEADER_REQUIRED' && error.details.field==='parameter_mapping.header_document_filename');
+  assert.deepEqual(f.writes,[]);
+ }
+});
+
+test('explicit document names override shared names and samples without changing image payloads',()=>{
+ const f=fixture();
+ for(const build of [workerPayloadBuilder(),f.service.buildTemplatePayload.bind(f.service)]) {
+  const template={components:[{type:'HEADER',format:'DOCUMENT',example:{header_handle:['https://example.com/sample.pdf']}}]};
+  for(const [uploads,media] of [
+   [[{type:'document',media_id:'shared',name:'Old.pdf'}],{id:'shared'}],
+   [[{type:'document',url:'https://example.com/shared.pdf',filename:'Old.pdf'}],{link:'https://example.com/shared.pdf'}],
+   [[],{link:'https://example.com/sample.pdf'}],
+  ]) {
+   assert.deepEqual(JSON.parse(JSON.stringify(build(template,{header_document_filename:'  Invitation.pdf '},uploads).components[0].parameters[0].document)),{...media,filename:'Invitation.pdf'});
+   assert.throws(()=>build(template,{header_document_filename:''},uploads),error=>error.details.code==='CAMPAIGN_DOCUMENT_FILENAME_INVALID');
+  }
+  const image=build({components:[{type:'HEADER',format:'IMAGE'}]},
+   {header_image_url:'https://example.com/image.jpg',header_image_filename:'Invitation.jpg'},[{type:'image',filename:'Invitation.jpg'}]);
+  assert.deepEqual(JSON.parse(JSON.stringify(image.components[0].parameters[0].image)),{link:'https://example.com/image.jpg'});
+ }
+});
+
 test('imported date attributes resolve despite mapping capitalization and whitespace',async()=>{
  const contacts=['24 Nov','23 Nov'].map((checkout,index)=>({id:`date-${index}`,
   phone_number:`+91937259745${index}`,phone_number_id:'sender-db',custom_fields:{},

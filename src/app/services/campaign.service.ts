@@ -4,7 +4,7 @@ import planUsageService from './planUsage.service';
 import { campaignPhoneIdentity, uniqueCampaignRecipients } from '../utils/campaignRecipients';
 import { parseContactCustomFields, findContactFieldKey } from '../utils/contactCustomFields';
 import { CAMPAIGN_IMAGE_VARIABLE, campaignHeaderImage, validateCampaignImageUrl } from '../utils/campaignImage';
-import { CAMPAIGN_DOCUMENT_VARIABLE, campaignHeaderDocument, validateCampaignDocumentUrl } from '../utils/campaignDocument';
+import { CAMPAIGN_DOCUMENT_VARIABLE, CAMPAIGN_DOCUMENT_FILENAME_VARIABLE, campaignHeaderDocument, validateCampaignDocumentUrl, validateCampaignDocumentFilename } from '../utils/campaignDocument';
 import { getMessageError } from '@surefy/console/app/utils/messageError';
 import CampaignModel from '../models/campaign.model';
 import CampaignMessageModel from '../models/campaignMessage.model';
@@ -99,11 +99,13 @@ class CampaignService {
       throw new HTTP400Error({ message: 'Template must be approved before use in campaigns' });
     }
 
-    if (!preview && Object.prototype.hasOwnProperty.call(data.parameter_mapping || {}, CAMPAIGN_DOCUMENT_VARIABLE) &&
+    const documentMappingKey = [CAMPAIGN_DOCUMENT_VARIABLE, CAMPAIGN_DOCUMENT_FILENAME_VARIABLE]
+      .find(key => Object.prototype.hasOwnProperty.call(data.parameter_mapping || {}, key));
+    if (!preview && documentMappingKey &&
         !template!.components?.some((component: any) => component.type === 'HEADER' && component.format === 'DOCUMENT')) {
       throw new HTTP400Error({
-        message: 'header_document_url requires a template with a DOCUMENT header',
-        details: { code: 'CAMPAIGN_DOCUMENT_HEADER_REQUIRED', field: 'parameter_mapping.header_document_url' },
+        message: `${documentMappingKey} requires a template with a DOCUMENT header`,
+        details: { code: 'CAMPAIGN_DOCUMENT_HEADER_REQUIRED', field: `parameter_mapping.${documentMappingKey}` },
       });
     }
 
@@ -298,6 +300,9 @@ class CampaignService {
       }
       if (Object.prototype.hasOwnProperty.call(variables, CAMPAIGN_DOCUMENT_VARIABLE)) {
         variables[CAMPAIGN_DOCUMENT_VARIABLE] = validateCampaignDocumentUrl(variables[CAMPAIGN_DOCUMENT_VARIABLE], contact.id);
+      }
+      if (Object.prototype.hasOwnProperty.call(variables, CAMPAIGN_DOCUMENT_FILENAME_VARIABLE)) {
+        variables[CAMPAIGN_DOCUMENT_FILENAME_VARIABLE] = validateCampaignDocumentFilename(variables[CAMPAIGN_DOCUMENT_FILENAME_VARIABLE], contact.id);
       }
       return { contact_id: contact.id, status: 'pending', template_variables: variables };
     });

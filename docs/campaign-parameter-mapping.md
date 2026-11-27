@@ -98,6 +98,27 @@ Using `header_document_url` on an image, video, text, or headerless template ret
 
 The panel must send the mapping above for its selected document column. A shared upload by itself does not select a different file per contact. API and worker versions must both include document mapping support before enabling the selector; no database migration is required.
 
+### Document filename
+
+Show an optional **File name** input beside the document column selector, with placeholder `Travel Ticket.pdf`. A common filename uses `header_document_filename.value`, independently of each contact's document URL:
+
+```json
+{
+  "parameter_mapping": {
+    "header_document_url": { "field": "contact.attributes.file_image_url" },
+    "header_document_filename": { "value": "Travel Ticket.pdf" }
+  }
+}
+```
+
+Every recipient keeps their own file link and receives the chosen display filename. The name can also come from a contact column: `{ "field": "contact.attributes.ticket_name", "fallbackValue": "Travel Ticket.pdf" }`. Resolved names are saved with each recipient's campaign snapshot and used by both campaign and test sends. They are not text placeholders and do not rename the original hosted files.
+
+Trim the input and omit `header_document_filename` when the optional input is blank. An explicitly configured name must resolve to 1–255 characters, without control characters or path separators; invalid or missing names reject campaign creation with `CAMPAIGN_DOCUMENT_FILENAME_INVALID` and the affected `contact_id`. Include the correct extension, such as `.pdf`; the backend does not guess an extension or change the URL.
+
+An explicit mapped name overrides shared-upload filenames, including for shared media IDs, links, and template samples. Without this mapping, existing behavior is preserved: shared uploads retain their names, while per-contact URLs do not inherit an unrelated shared file's name. This option requires a `DOCUMENT` header even when no document URL mapping is supplied.
+
+WhatsApp supports `filename` for documents, not image headers. Do not send `filename` or a free-form caption inside a template's image parameter. A name shown alongside an image in the panel is a panel label only and does not control the recipient's downloaded image name. See Meta's [document media format](https://whatsapp.github.io/WhatsApp-Nodejs-SDK/api-reference/types/DocumentMediaObject/) and [image media format](https://whatsapp.github.io/WhatsApp-Nodejs-SDK/api-reference/types/ImageMediaObject/).
+
 ## Images from contact columns
 
 Campaigns with an approved `HEADER` component whose `format` is `IMAGE` accept the reserved mapping key `header_image_url`. It selects an image URL separately for each recipient using the same contact field lookup as text variables. No database migration or additional upload is required for a stored URL.
