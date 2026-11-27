@@ -12,6 +12,10 @@ const campaignImage = {};
 vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/app/utils/campaignImage.ts','utf8'),{
  compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020,esModuleInterop:true},
 }).outputText,{exports:campaignImage,URL,require:()=>HttpError});
+const campaignDocument = {};
+vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/app/utils/campaignDocument.ts','utf8'),{
+ compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020,esModuleInterop:true},
+}).outputText,{exports:campaignDocument,URL,require:()=>HttpError});
 function fixture({contacts=[], saved=contacts, excluded=[], wrongSender=false, tag=null, availableLists, components=[]}={}) {
   const writes=[], reads=[], contactBatches=[], usageCalls=[];
   const phone={id:'sender-db',phone_number_id:'payload-sender',user_id:wrongSender?'other':'u',company_id:'c'};
@@ -22,6 +26,7 @@ function fixture({contacts=[], saved=contacts, excluded=[], wrongSender=false, t
     '../utils/campaignRecipients':require('../src/app/utils/campaignRecipients'),
     '../utils/contactCustomFields':customFields,
     '../utils/campaignImage':campaignImage,
+    '../utils/campaignDocument':campaignDocument,
     './planUsage.service':{run:async(_user,feature,fn,amount=1)=>{usageCalls.push({feature,amount});writes.push(feature === 'Contact' ? 'contact-usage' : 'usage');return fn({});}},
     '../models/campaign.model':{create:async data=>{writes.push({campaign:data});return {id:'campaign',...data};}},
     '../models/campaignMessage.model':{bulkCreate:async data=>{writes.push({messages:data});}},
@@ -47,6 +52,7 @@ function workerPayloadBuilder() {
  const exports={};
  const deps={
   '../../app/utils/campaignImage':campaignImage,
+  '../../app/utils/campaignDocument':campaignDocument,
   bullmq:{Worker:class {on(){}}},
   '../campaignCapacity':{campaignCapacity:{},createCapacitySampler:()=>({})},
  };
@@ -129,6 +135,70 @@ test('both image builders retain fixed media compatibility and reject broken map
   }
   assert.throws(()=>build(template,{header_image_url:null},[{type:'image',media_id:'id'}]),
    error=>error.details.code==='CAMPAIGN_IMAGE_URL_INVALID');
+ }
+});
+
+test('document attributes are snapshotted per recipient and used in worker and test payloads',async()=>{
+ const components=[{type:'HEADER',format:'DOCUMENT'},{type:'BODY',text:'Hello {{1}}'}];
+ const contacts=[
+  {id:'doc-a',name:'Alice',phone_number:'+919372597450',phone_number_id:'sender-db',attributes:{'Ticket PDF':' https://example.com/a.pdf?signature=one '}},
+  {id:'doc-b',name:'Bob',phone_number:'+919372597451',phone_number_id:'sender-db',attributes:{'Ticket PDF':'https://example.com/download/second'}},
+  {id:'doc-c',name:'Carol',phone_number:'+919372597452',phone_number_id:'sender-db',attributes:{}},
+ ];
+ const f=fixture({contacts,components});
+ await f.service.createCampaign('u','c',{...payload,parameter_mapping:{
+  '1':{field:'contact.name'},header_document_url:{field:'contact.attributes.Ticket PDF',fallbackValue:'https://example.com/fallback.pdf'},
+ },media_uploads:[{type:'document',media_id:'shared',filename:'wrong-shared-name.pdf'}]});
+ const messages=f.writes.find(row=>row.messages).messages;
+ contacts[0].attributes['Ticket PDF']='https://example.com/changed.pdf';
+ const expected=['https://example.com/a.pdf?signature=one','https://example.com/download/second','https://example.com/fallback.pdf'];
+ for(const build of [workerPayloadBuilder(),f.service.buildTemplatePayload.bind(f.service)]) {
+  for(const [i,message] of messages.entries()) {
+   assert.equal(message.template_variables.header_document_url,expected[i]);
+   assert.deepEqual(JSON.parse(JSON.stringify(build({components},message.template_variables,[{type:'document',media_id:'shared',filename:'wrong-shared-name.pdf'}]).components)),[
+    {type:'header',parameters:[{type:'document',document:{link:expected[i]}}]},
+    {type:'body',parameters:[{type:'text',text:contacts[i].name}]},
+   ]);
+  }
+ }
+});
+
+test('missing or invalid document URLs fail before campaign persistence and sending',async()=>{
+ for(const value of [undefined,null,'','  ','bad-url','file:///ticket.pdf','javascript:alert(1)',
+  'https://user:password@example.com/a.pdf','https://example.com/bad document.pdf',42,false,{}]) {
+  const f=fixture({components:[{type:'HEADER',format:'DOCUMENT'}],contacts:[{
+   id:'invalid-doc',phone_number:'+919372597458',phone_number_id:'sender-db',attributes:{pdf:value},
+  }]});
+  await assert.rejects(f.service.createCampaign('u','c',{...payload,send_immediately:true,
+   parameter_mapping:{header_document_url:{field:'attributes.pdf'}},media_uploads:[{type:'document',media_id:'shared'}]}),error=>{
+    assert.equal(error.details.code,'CAMPAIGN_DOCUMENT_URL_INVALID');
+    assert.equal(error.details.field,'parameter_mapping.header_document_url');
+    assert.equal(error.details.contact_id,'invalid-doc');return true;
+   });
+  assert.deepEqual(f.writes,[]);
+ }
+});
+
+test('document mappings require a DOCUMENT template before preparing recipients',async()=>{
+ for(const components of [[],[{type:'HEADER',format:'TEXT'}],[{type:'HEADER',format:'IMAGE'}],[{type:'HEADER',format:'VIDEO'}]]) {
+  const f=fixture({components});
+  await assert.rejects(f.service.createCampaign('u','c',{...payload,
+   parameter_mapping:{header_document_url:{value:'https://example.com/a.pdf'}}}),
+   error=>error.details.code==='CAMPAIGN_DOCUMENT_HEADER_REQUIRED');
+  assert.deepEqual(f.writes,[]);
+ }
+});
+
+test('document builders preserve shared uploads and reject invalid mapped files without fallback',()=>{
+ const template={components:[{type:'HEADER',format:'DOCUMENT',example:{header_handle:['https://example.com/sample.pdf']}}]};
+ for(const build of [workerPayloadBuilder(),fixture().service.buildTemplatePayload.bind(fixture().service)]) {
+  for(const [media,expected] of [
+   [{type:'document',media_id:'id',url:'https://example.com/ignored.pdf',filename:'Ticket.pdf'},{id:'id',filename:'Ticket.pdf'}],
+   [{type:'document',link:'https://example.com/link.pdf',name:'Booking.pdf'},{link:'https://example.com/link.pdf',filename:'Booking.pdf'}],
+   [{type:'document',url:'https://example.com/url.pdf'},{link:'https://example.com/url.pdf'}],
+   [undefined,{link:'https://example.com/sample.pdf'}],
+  ]) assert.deepEqual(JSON.parse(JSON.stringify(build(template,{},media?[media]:[]).components[0].parameters[0].document)),expected);
+  assert.throws(()=>build(template,{header_document_url:null},[{type:'document',media_id:'shared'}]),error=>error.details.code==='CAMPAIGN_DOCUMENT_URL_INVALID');
  }
 });
 

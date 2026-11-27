@@ -4,6 +4,7 @@ import planUsageService from './planUsage.service';
 import { campaignPhoneIdentity, uniqueCampaignRecipients } from '../utils/campaignRecipients';
 import { parseContactCustomFields, findContactFieldKey } from '../utils/contactCustomFields';
 import { CAMPAIGN_IMAGE_VARIABLE, campaignHeaderImage, validateCampaignImageUrl } from '../utils/campaignImage';
+import { CAMPAIGN_DOCUMENT_VARIABLE, campaignHeaderDocument, validateCampaignDocumentUrl } from '../utils/campaignDocument';
 import { getMessageError } from '@surefy/console/app/utils/messageError';
 import CampaignModel from '../models/campaign.model';
 import CampaignMessageModel from '../models/campaignMessage.model';
@@ -96,6 +97,14 @@ class CampaignService {
 
     if (!preview && template!.status !== 'APPROVED') {
       throw new HTTP400Error({ message: 'Template must be approved before use in campaigns' });
+    }
+
+    if (!preview && Object.prototype.hasOwnProperty.call(data.parameter_mapping || {}, CAMPAIGN_DOCUMENT_VARIABLE) &&
+        !template!.components?.some((component: any) => component.type === 'HEADER' && component.format === 'DOCUMENT')) {
+      throw new HTTP400Error({
+        message: 'header_document_url requires a template with a DOCUMENT header',
+        details: { code: 'CAMPAIGN_DOCUMENT_HEADER_REQUIRED', field: 'parameter_mapping.header_document_url' },
+      });
     }
 
     if (!preview && Object.prototype.hasOwnProperty.call(data.parameter_mapping || {}, CAMPAIGN_IMAGE_VARIABLE) &&
@@ -286,6 +295,9 @@ class CampaignService {
       const variables = { ...this.resolveTemplateVariables(contact, data.parameter_mapping || {}) };
       if (Object.prototype.hasOwnProperty.call(variables, CAMPAIGN_IMAGE_VARIABLE)) {
         variables[CAMPAIGN_IMAGE_VARIABLE] = validateCampaignImageUrl(variables[CAMPAIGN_IMAGE_VARIABLE], contact.id);
+      }
+      if (Object.prototype.hasOwnProperty.call(variables, CAMPAIGN_DOCUMENT_VARIABLE)) {
+        variables[CAMPAIGN_DOCUMENT_VARIABLE] = validateCampaignDocumentUrl(variables[CAMPAIGN_DOCUMENT_VARIABLE], contact.id);
       }
       return { contact_id: contact.id, status: 'pending', template_variables: variables };
     });
@@ -646,39 +658,9 @@ class CampaignService {
             });
           }
         } else if (component.type === 'HEADER' && component.format === 'DOCUMENT') {
-          const media = mediaUploads.find((m: any) => m.type === 'document');
-          if (media) {
-            const docObj: any = {};
-            if (media.media_id) {
-              docObj.id = media.media_id;
-            } else if (media.link || media.url) {
-              docObj.link = media.link || media.url;
-            }
-            if (media.filename || media.name) {
-              docObj.filename = media.filename || media.name;
-            }
-            components.push({
-              type: 'header',
-              parameters: [
-                {
-                  type: 'document',
-                  document: docObj,
-                },
-              ],
-            });
-          } else if (component.example?.header_handle?.[0]) {
-            // Use the template's example document URL if no media uploaded
-            components.push({
-              type: 'header',
-              parameters: [
-                {
-                  type: 'document',
-                  document: {
-                    link: component.example.header_handle[0],
-                  },
-                },
-              ],
-            });
+          const document = campaignHeaderDocument(variables, mediaUploads, component);
+          if (document) {
+            components.push({ type: 'header', parameters: [{ type: 'document', document }] });
           }
         } else if (component.type === 'BODY' && component.text) {
           // Extract variables from body text {{1}}, {{2}}, etc.

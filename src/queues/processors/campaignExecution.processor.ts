@@ -1,5 +1,6 @@
 import { campaignRecipientNumber } from '../../app/utils/campaignPhone';
 import { campaignHeaderImage } from '../../app/utils/campaignImage';
+import { campaignHeaderDocument } from '../../app/utils/campaignDocument';
 import { getMessageError } from '@surefy/console/app/utils/messageError';
 import { Job, DelayedError } from 'bullmq';
 import { campaignExecutionQueue } from '../campaignExecution.queue';
@@ -371,21 +372,9 @@ function buildTemplatePayload(template: any, variables: Record<string, any>, med
           });
         }
       } else if (component.type === 'HEADER' && component.format === 'DOCUMENT') {
-        const media = mediaUploads.find((m: any) => m.type === 'document');
-        if (media) {
-          const docObj: any = media.media_id ? { id: media.media_id } : { link: media.link || media.url };
-          if (media.filename || media.name) {
-            docObj.filename = media.filename || media.name;
-          }
-          components.push({
-            type: 'header',
-            parameters: [{ type: 'document', document: docObj }],
-          });
-        } else if (component.example?.header_handle?.[0]) {
-          components.push({
-            type: 'header',
-            parameters: [{ type: 'document', document: { link: media?.link || component.example.header_handle[0] } }],
-          });
+        const document = campaignHeaderDocument(variables, mediaUploads, component);
+        if (document) {
+          components.push({ type: 'header', parameters: [{ type: 'document', document }] });
         }
       } else if (component.type === 'BODY' && component.text) {
         // Extract variables from body text {{1}}, {{2}}, etc.

@@ -76,6 +76,28 @@ Mappings are resolved separately for each recipient when the campaign is created
 
 Recipient previews include each contact's `custom_fields` and `attributes` objects so the frontend can discover available keys. Contact creation accepts `custom_fields` as an object or a JSON object string and saves it in that column. Campaign field resolution also supports older rows whose `custom_fields` or `attributes` contain a JSON object string. Malformed referenced field containers produce a validation error identifying the contact before campaign/message creation; they do not silently turn a stored value into a missing parameter.
 
+## Documents from contact columns
+
+For an approved template with a `DOCUMENT` header, use `parameter_mapping.header_document_url` to select a different document for every contact. The contact column name is unrestricted: `file_image_url`, `Ticket PDF`, or another attribute name can hold the document link.
+
+```json
+{
+  "parameter_mapping": {
+    "header_document_url": {
+      "field": "contact.attributes.file_image_url"
+    }
+  }
+}
+```
+
+Each recipient's resolved URL is saved in `template_variables.header_document_url` at campaign creation and sent as `header.parameters[0].document.link`. This does not put the URL into a text placeholder. Later contact edits do not change existing campaign snapshots. Use directly accessible document URLs; a link to a preview page is not the document itself. Signed URLs and extensionless download URLs are accepted without being rewritten. The backend validates HTTP(S) syntax but does not fetch the file or verify its contents or availability.
+
+An optional `fallbackValue` supplies a shared document URL for missing/null attributes. Without it, missing links reject creation with `CAMPAIGN_DOCUMENT_URL_INVALID`, identifying the contact. Empty/invalid URLs are also rejected before campaign persistence or queueing. Mapped documents take precedence over shared uploads and template samples, and never silently switch to those files or inherit a shared filename. Both the test-send and campaign worker paths use the same document builder. Test sends resolve against the existing mock contact, so use a valid fallback or a fixed `{ "value": "https://example.com/ticket.pdf" }` mapping for a test send.
+
+Using `header_document_url` on an image, video, text, or headerless template returns `CAMPAIGN_DOCUMENT_HEADER_REQUIRED`. A column named `file_image_url` can contain a document URL, but an `IMAGE` template still requires image media. When no document mapping is supplied, existing shared document uploads by media ID/link and filename continue to work.
+
+The panel must send the mapping above for its selected document column. A shared upload by itself does not select a different file per contact. API and worker versions must both include document mapping support before enabling the selector; no database migration is required.
+
 ## Images from contact columns
 
 Campaigns with an approved `HEADER` component whose `format` is `IMAGE` accept the reserved mapping key `header_image_url`. It selects an image URL separately for each recipient using the same contact field lookup as text variables. No database migration or additional upload is required for a stored URL.
