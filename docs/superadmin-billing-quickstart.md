@@ -1,3 +1,5 @@
+> Release update (2026-12-04): backend commit `cfe407d` is deployed on both API replicas and both worker deployments. The login-grants migration is applied. Live activity/audit filters, billing fee reads and single-use login exchange passed. Earlier local-only status statements below describe the pre-release state. The admin frontend callback remains a separate requirement.
+
 # Superadmin billing and dashboard login
 
 API base: `https://api.simpleflow.in/v1`. These routes exist in the backend source. This guide does not assert that the current production release includes their migrations or the admin frontend login callback.

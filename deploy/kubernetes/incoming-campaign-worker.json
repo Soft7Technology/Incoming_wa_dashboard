@@ -87,7 +87,7 @@
                 }
               }
             ],
-            "image": "docker.io/library/incoming-api:main-b8542a0-20261127",
+            "image": "docker.io/library/incoming-api:main-cfe407d-20261204",
             "imagePullPolicy": "IfNotPresent",
             "livenessProbe": {
               "failureThreshold": 3,

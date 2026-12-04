@@ -1,3 +1,5 @@
+> Release update (2026-12-04): backend commit `cfe407d` is deployed on both API replicas and both worker deployments. The login-grants migration is applied. Live activity/audit filters, billing fee reads and single-use login exchange passed. Earlier local-only status statements below describe the pre-release state. The admin frontend callback remains a separate requirement.
+
 # Superadmin dashboard login and profile activity
 
 Backend implementation is local. Deployment requires the `20261204000001_superadmin_login_grants.ts` migration and the frontend callback described below. This API does not use or expose the target user's password.
