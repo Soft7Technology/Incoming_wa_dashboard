@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import HTTP401Error from '../exceptions/HTTP401Error';
 import jwt from 'jsonwebtoken';
 import db from '../database';
+import { findSuspendedCompanyAccess } from '../utils/companySuspensionAccess';
 import { facebookReviewPurpose, facebookReviewSecret } from '../utils/facebookReviewSession';
 
 export interface JWTAuthRequest extends Request {
@@ -16,6 +17,8 @@ export interface JWTAuthRequest extends Request {
    *  For account owners: same as userId. */
   ownerId?: string;
   facebookReviewPageId?: string;
+  impersonatedBy?: string;
+  impersonationSessionId?: string;
 }
 
 interface JWTPayload {
@@ -28,6 +31,8 @@ interface JWTPayload {
   assigned_plan?:string
   purpose?: string;
   reviewPageId?: string;
+  impersonatedBy?: string;
+  impersonationSessionId?: string;
 }
 
 /**
@@ -99,8 +104,20 @@ export const jwtAuthMiddleware = async (req: JWTAuthRequest, res: Response, next
     if (user.status !== 'active') {
       throw new HTTP401Error({ message: 'Your account is not active. Please contact your administrator.' });
     }
+    if (decoded.purpose === 'superadmin-impersonation') {
+      if (typeof decoded.impersonatedBy !== 'string' || typeof decoded.impersonationSessionId !== 'string' ||
+          user.role === 'superadmin' || user.role !== decoded.role || user.company_id !== decoded.companyId) {
+        throw new HTTP401Error({ message: 'Invalid delegated session' });
+      }
+      const actor = await db('users').where({ id: decoded.impersonatedBy, role: 'superadmin', status: 'active' })
+        .whereNull('deleted_at').first('id');
+      if (!actor) throw new HTTP401Error({ message: 'The superadmin session has been revoked' });
+      req.impersonatedBy = decoded.impersonatedBy;
+      req.impersonationSessionId = decoded.impersonationSessionId;
+    }
     if (user.role !== 'superadmin' && user.company_id) {
-      const company = await db('companies').where({ id: user.company_id, status: 'active' }).whereNull('deleted_at').first('id');
+      const company = await db('companies').where({ id: user.company_id, status: 'active' }).whereNull('deleted_at').first('id')
+        || await findSuspendedCompanyAccess(db, user.company_id, decoded.userId);
       if (!company) throw new HTTP401Error({ message: 'Your company is not active. Please contact your administrator.' });
     }
 

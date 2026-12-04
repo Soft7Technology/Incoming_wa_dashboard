@@ -30,6 +30,9 @@ class SuperAdminController {
     return successResponse(req, res, 'User details retrieved',
       await service.userDetails(req.params.userId, req.params.companyId));
   });
+  userActivities = tryCatchAsync(async (req: JWTAuthRequest, res: Response) => {
+    return successResponse(req, res, 'User activities retrieved', await service.userActivities(req.params.userId, req.query));
+  });
   userOverview = tryCatchAsync(async (req: JWTAuthRequest, res: Response) => {
     return successResponse(req, res, 'User overview retrieved',
       await service.userOverview(req.params.companyId, req.params.userId));

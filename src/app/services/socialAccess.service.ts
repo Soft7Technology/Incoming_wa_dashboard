@@ -1,3 +1,4 @@
+import { findSuspendedCompanyAccess } from '@surefy/utils/companySuspensionAccess';
 import { Knex } from 'knex';
 import db from '@surefy/database';
 import { FacebookError } from '../utils/facebook';
@@ -16,7 +17,7 @@ export async function requireSocialOwner(scope: SocialScope, database: Knex = db
   const company = await database('companies')
     .where({ id: scope.companyId, status: 'active' })
     .whereNull('deleted_at')
-    .first('id');
+    .first('id') || await findSuspendedCompanyAccess(database, scope.companyId, scope.ownerId);
   if (!company) throw new FacebookError(403, 'Company account is unavailable.');
   const owner = await database('users')
     .where({ id: scope.ownerId, company_id: scope.companyId, status: 'active' })

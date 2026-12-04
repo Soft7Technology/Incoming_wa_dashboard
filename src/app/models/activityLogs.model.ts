@@ -20,6 +20,7 @@ class ActivityLogsModel extends BaseModel {
     const entry = context
       ? {
           ...data,
+          description: context.impersonatedBy ? `[Superadmin ${context.impersonatedBy} acting as user] ${data.description}` : data.description,
           user_id: context.userId,
           company_id: data.company_id ?? context.companyId,
           request_method: context.request_method,
@@ -111,6 +112,14 @@ class ActivityLogsModel extends BaseModel {
     ]);
     const count = Number(total?.total || 0);
     return { data: rows, pagination: { page, limit, total: count, totalPages: Math.ceil(count / limit) } };
+  }
+
+  async summary(userId: string, filters: ActivityQuery = {}) {
+    const rows = await this.applyFilters(this.scopedQuery(userId, undefined, 'superadmin'), parseActivityFilters(filters))
+      .select('a.status').count('a.id as total').groupBy('a.status');
+    const counts: Record<string, number> = { INFO: 0, SUCCESS: 0, WARNING: 0, ERROR: 0 };
+    for (const row of rows) counts[String(row.status).toUpperCase()] = Number(row.total);
+    return counts;
   }
 
   async getActivityNotifications(

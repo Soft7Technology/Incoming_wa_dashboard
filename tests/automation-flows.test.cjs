@@ -14,7 +14,7 @@ function load(file, dependencies = {}) {
   const injected = new Map(Object.entries(dependencies).map(([id, value]) => [normalize(id), value]));
   const compiled = process.env.AUTOMATION_TEST_COMPILED_ROOT;
   const code = compiled ? fs.readFileSync(path.join(compiled, file.replace(/\.ts$/, '.js')), 'utf8') : require('typescript').transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { target: 7, module: 1, esModuleInterop: true } }).outputText;
-  vm.runInNewContext(code, { exports, require: id => injected.has(normalize(id)) ? injected.get(normalize(id)) : require(id), process, Buffer, URL, URLSearchParams, Date, console, setInterval, clearInterval, setTimeout, clearTimeout, __dirname: path.dirname(path.resolve(file)), __filename: path.resolve(file) }, { filename: file });
+  vm.runInNewContext(code, { exports, require: id => injected.has(normalize(id)) ? injected.get(normalize(id)) : id.endsWith('/companySuspensionAccess') ? load('library/surefy/src/utils/companySuspensionAccess.ts') : require(id), process, Buffer, URL, URLSearchParams, Date, console, setInterval, clearInterval, setTimeout, clearTimeout, __dirname: path.dirname(path.resolve(file)), __filename: path.resolve(file) }, { filename: file });
   return exports;
 }
 class CustomError extends Error {

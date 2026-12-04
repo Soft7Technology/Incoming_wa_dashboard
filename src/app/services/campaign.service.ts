@@ -2,7 +2,7 @@ import contactOptOut from './contactOptOut.service';
 import { createOptionalCampaignPhoneResolver, campaignRecipientNumber, validateCampaignPhoneInputs } from '../utils/campaignPhone';
 import planUsageService from './planUsage.service';
 import { campaignPhoneIdentity, uniqueCampaignRecipients } from '../utils/campaignRecipients';
-import { parseContactCustomFields, findContactFieldKey } from '../utils/contactCustomFields';
+import { parseContactCustomFields, findContactFieldKey, usesContactAttributesOnly } from '../utils/contactCustomFields';
 import { CAMPAIGN_IMAGE_VARIABLE, campaignHeaderImage, validateCampaignImageUrl } from '../utils/campaignImage';
 import { CAMPAIGN_DOCUMENT_VARIABLE, CAMPAIGN_DOCUMENT_FILENAME_VARIABLE, campaignHeaderDocument, validateCampaignDocumentUrl, validateCampaignDocumentFilename } from '../utils/campaignDocument';
 import { getMessageError } from '@surefy/console/app/utils/messageError';
@@ -247,7 +247,9 @@ class CampaignService {
           recipient_number: campaignRecipientNumber(contact.phone_number, contact.country_code),
           email: contact.email ?? null,
           attributes: parseContactCustomFields(contact.attributes ?? {}, `Contact ${contact.id} attributes`),
-          custom_fields: parseContactCustomFields(contact.custom_fields ?? {}, `Contact ${contact.id} custom_fields`),
+          ...(usesContactAttributesOnly({ user_id: userId, company_id: companyId }) ? {} : {
+            custom_fields: parseContactCustomFields(contact.custom_fields ?? {}, `Contact ${contact.id} custom_fields`),
+          }),
           is_valid: contact.is_valid,
         })),
       };
@@ -363,11 +365,13 @@ class CampaignService {
       throw new HTTP400Error({ message: 'parameter_mapping must be an object' });
     }
     const variables: Record<string, string | null> = {};
+    const attributesOnly = usesContactAttributesOnly(contact);
     const own = (object: any, key: string) => object && Object.prototype.hasOwnProperty.call(object, key);
     // Some older rows contain a JSON string instead of an object. Decode each
     // referenced container once per recipient.
     const fieldObjects = new Map<string, Record<string, unknown>>();
     const contactFields = (key: string): Record<string, unknown> => {
+      if (attributesOnly) key = 'attributes';
       if (!fieldObjects.has(key)) {
         fieldObjects.set(key, parseContactCustomFields(contact[key] ?? {}, `Contact ${contact.id ?? '(preview)'} ${key}`)!);
       }
@@ -377,12 +381,12 @@ class CampaignService {
       let remaining = path;
       while (source != null) {
         // Prefer exact keys so custom field names containing dots still work.
-        const matched = source === contact ? (own(source, remaining) ? remaining : undefined) : findContactFieldKey(source, remaining);
+        const matched = source === contact ? (own(source, remaining) ? remaining : undefined) : findContactFieldKey(source, remaining, attributesOnly);
         if (matched !== undefined) return { found: true, value: source[matched] };
         const separator = remaining.indexOf('.');
         if (separator < 1) break;
         const segment = remaining.slice(0, separator);
-        const key = source === contact ? (own(source, segment) ? segment : undefined) : findContactFieldKey(source, segment);
+        const key = source === contact ? (own(source, segment) ? segment : undefined) : findContactFieldKey(source, segment, attributesOnly);
         if (key === undefined) break;
         source = source === contact && ['custom_fields', 'attributes'].includes(key)
           ? contactFields(key) : source[key];

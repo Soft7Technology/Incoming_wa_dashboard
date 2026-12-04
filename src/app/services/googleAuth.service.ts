@@ -4,6 +4,7 @@ import * as bcrypt from 'bcrypt';
 import { Knex } from 'knex';
 import db from '@surefy/database';
 import { CustomError } from '@surefy/exceptions/CustomError';
+import { findSuspendedCompanyAccess, findSuspendedCompanyLoginBranding } from '@surefy/utils/companySuspensionAccess';
 
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 const random = () => randomBytes(32).toString('base64url');
@@ -57,7 +58,8 @@ export class GoogleAuthService {
   private async tenant(database: Knex, domain: string) {
     const domains = await database('company_domains').where({ domain_name: domain, status: 'active' }).limit(2);
     if (domains.length !== 1) return fail(403, 'GOOGLE_DOMAIN_UNAVAILABLE', 'This dashboard does not have an active company configured.');
-    const company = await database('companies').where({ id: domains[0].company_id, status: 'active' }).whereNull('deleted_at').first('id');
+    const company = await database('companies').where({ id: domains[0].company_id, status: 'active' }).whereNull('deleted_at').first('id')
+      || await findSuspendedCompanyLoginBranding(database, domains[0].company_id);
     if (!company) return fail(403, 'GOOGLE_DOMAIN_UNAVAILABLE', 'This dashboard does not have an active company configured.');
     return company.id as string;
   }
@@ -65,6 +67,10 @@ export class GoogleAuthService {
   private async activeUser(database: Knex, id: string, companyId: string) {
     const user = await database('users').where({ id, company_id: companyId }).whereNull('deleted_at').first();
     if (!user || user.status !== 'active') return fail(403, 'GOOGLE_ACCOUNT_UNAVAILABLE', 'This account is not available on this dashboard.');
+    if (!await database('companies').where({ id: companyId, status: 'active' }).whereNull('deleted_at').first('id') &&
+        !await findSuspendedCompanyAccess(database, companyId, id)) {
+      return fail(403, 'GOOGLE_ACCOUNT_UNAVAILABLE', 'This account is not available on this dashboard.');
+    }
     return user;
   }
 
@@ -154,6 +160,9 @@ export class GoogleAuthService {
             // Preserve the existing password, role, plans, credits and account ID.
             await trx('google_auth_identities').insert({ google_sub: identity.sub, user_id: user.id });
           } else {
+            if (!await trx('companies').where({ id: companyId, status: 'active' }).whereNull('deleted_at').first('id')) {
+              return fail(403, 'GOOGLE_DOMAIN_UNAVAILABLE', 'Registration is unavailable for this company.');
+            }
             // Google is not authoritative for arbitrary third-party email accounts.
             if (!authoritativeEmail(identity, email)) {
               return fail(403, 'GOOGLE_EMAIL_VERIFICATION_REQUIRED', 'Sign up with email first, then connect Google in account settings.');

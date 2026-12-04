@@ -39,7 +39,7 @@ test('production platform-domain password login remains scoped for superadmins a
   assert.equal(sessionCalls, 1);
 });
 
-function fixture(overrides = {}) {
+function fixture(overrides = {}, Service = GoogleAuthService) {
   const database = memoryDatabase({
     companies: [{ id: 'company-a', status: 'active' }, { id: 'company-b', status: 'active' }],
     company_domains: [
@@ -55,7 +55,7 @@ function fixture(overrides = {}) {
     if (credential === 'invalid') throw new CustomError('Invalid', 401, true, { code: 'GOOGLE_TOKEN_INVALID' });
     return payload;
   } };
-  const service = new GoogleAuthService(database, verifier);
+  const service = new Service(database, verifier);
   const start = (o = origin, user) => service.start(o, '192.0.2.1', user);
   const finish = (flow, extra = {}, o = origin, user) => service.complete(o, { credential: 'valid', flow_token: flow.flow_token, ...extra }, user);
   return { database, service, start, finish, setIdentity: value => { payload = { ...payload, ...value }; } };
@@ -74,6 +74,33 @@ test('signup derives tenant and role, stores no password, and replay cannot crea
   assert.ok(!JSON.stringify(f.database.tables()).includes(flow.flow_token));
   await assert.rejects(f.finish(flow), code('GOOGLE_FLOW_EXPIRED'));
   assert.equal(f.database.tables().users.length, 1);
+});
+
+test('suspended-company Google login allows only the exception account and never new signup', async () => {
+  const { GoogleAuthService: Service } = load('src/app/services/googleAuth.service.ts', {
+    '@surefy/database': {}, '@surefy/exceptions/CustomError': { CustomError },
+    '@surefy/utils/companySuspensionAccess': {
+      findSuspendedCompanyLoginBranding: async (_db, company) => company === 'company-a' ? { id: company } : undefined,
+      findSuspendedCompanyAccess: async (_db, company, user) => company === 'company-a' && user === 'exception-user' ? { id: company } : undefined,
+    },
+  });
+  for (const account of ['exception-user', 'ordinary-user', null]) {
+    const f = fixture({ companies: [{ id: 'company-a', status: 'suspended' }],
+      users: account ? [{ id: account, email: 'customer@gmail.com', company_id: 'company-a', status: 'active', role: 'user' }] : [],
+    }, Service);
+    const flow = await f.start();
+    if (account === 'exception-user') {
+      const result = await f.finish(flow);
+      assert.equal(result.created, false);
+      assert.equal(result.user.id, account);
+      assert.equal(result.user.role, 'user');
+    } else {
+      await assert.rejects(f.finish(flow), code(account ? 'GOOGLE_ACCOUNT_UNAVAILABLE' : 'GOOGLE_DOMAIN_UNAVAILABLE'));
+      assert.equal(f.database.tables().google_auth_identities.length, 0);
+      assert.equal(f.database.tables().users.length, account ? 1 : 0);
+    }
+    assert.equal(f.database.tables().companies[0].status, 'suspended');
+  }
 });
 
 test('returning Google users resolve by sub even if their Google email changes; tenant isolation holds', async () => {

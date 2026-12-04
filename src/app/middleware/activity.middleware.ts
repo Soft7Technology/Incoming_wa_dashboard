@@ -28,6 +28,7 @@ export function recordActivity(req: JWTAuthRequest, res: Response, next: NextFun
   const context = {
     userId: req.userId,
     companyId: req.companyId,
+    impersonatedBy: req.impersonatedBy,
     recorded: false,
     request_method: req.method,
     api_endpoint: endpoint,

@@ -1,3 +1,4 @@
+import { findSuspendedCompanyAccess } from '@surefy/utils/companySuspensionAccess';
 import { randomUUID } from 'crypto';
 import { Knex } from 'knex';
 import db from '@surefy/database';
@@ -22,7 +23,8 @@ export class AutomationFlowService {
     if (!scope.userId || !scope.companyId) fail(403, 'User and company context are required');
     const user = await database('users').where({ id: scope.userId, company_id: scope.companyId, status: 'active' }).whereNull('deleted_at').first('id', 'role');
     if (!user || !['user', 'admin', 'company'].includes(user.role)) fail(403, 'Only active account owners can manage automation flows');
-    if (!await database('companies').where({ id: scope.companyId, status: 'active' }).whereNull('deleted_at').first('id')) fail(403, 'The company is inactive');
+    if (!await database('companies').where({ id: scope.companyId, status: 'active' }).whereNull('deleted_at').first('id') &&
+        !await findSuspendedCompanyAccess(database, scope.companyId!, scope.userId!)) fail(403, 'The company is inactive');
     return user;
   }
   private async owned(scope: FlowScope, id: unknown, database: Connection = this.database, lock = false) {

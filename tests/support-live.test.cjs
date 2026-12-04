@@ -21,7 +21,7 @@ function load(file, dependencies = {}) {
       compilerOptions: { target: 7, module: 1, esModuleInterop: true },
     }).outputText;
   vm.runInNewContext(code, {
-    exports, require: id => injected.has(normalize(id)) ? injected.get(normalize(id)) : require(id),
+    exports, require: id => injected.has(normalize(id)) ? injected.get(normalize(id)) : id.endsWith('/companySuspensionAccess') ? load('library/surefy/src/utils/companySuspensionAccess.ts') : require(id),
     process, Buffer, Date, URL, console, setTimeout, clearTimeout, setInterval, clearInterval,
   }, { filename: file });
   return exports;
@@ -76,7 +76,8 @@ test('live support PostgreSQL, HTTP and cross-replica SSE integration', { skip: 
     ].map(([name, role, company]) => ({ id: ids[name], company_id: ids[company], role, status: 'active', name, email: name + '@example.test' })));
     await migration.up(db);
 
-    const serviceModule = load('src/app/services/supportLive.service.ts', { ...errors, '@surefy/database': db, '../utils/supportValidation': validation });
+    const serviceModule = load('src/app/services/supportLive.service.ts', { ...errors, '@surefy/database': db, '../utils/supportValidation': validation,
+      './supportEmail.service': { notifyNewSupportTicket: async () => {} } });
     const service = new serviceModule.SupportLiveService(db);
     const controllerHelpers = {
       tryCatchAsync: fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next),

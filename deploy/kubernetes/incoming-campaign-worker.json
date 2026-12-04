@@ -1,0 +1,175 @@
+{
+  "apiVersion": "apps/v1",
+  "kind": "Deployment",
+  "metadata": {
+    "name": "incoming-campaign-worker",
+    "namespace": "default"
+  },
+  "spec": {
+    "progressDeadlineSeconds": 360,
+    "replicas": 1,
+    "revisionHistoryLimit": 5,
+    "selector": {
+      "matchLabels": {
+        "app": "incoming-campaign-worker"
+      }
+    },
+    "strategy": {
+      "rollingUpdate": {
+        "maxSurge": 0,
+        "maxUnavailable": 1
+      },
+      "type": "RollingUpdate"
+    },
+    "template": {
+      "metadata": {
+        "labels": {
+          "app": "incoming-campaign-worker",
+          "app.kubernetes.io/part-of": "incoming-backend"
+        }
+      },
+      "spec": {
+        "containers": [
+          {
+            "args": [
+              "-e",
+              "process.env.WORKER_MODE='true';\nrequire('dotenv/config');\nconst {campaignExecutionWorker:worker}=require(process.cwd()+'/dist/src/queues/processors/campaignExecution.processor');\nconst {campaignExecutionQueue:queue}=require(process.cwd()+'/dist/src/queues/campaignExecution.queue');\nconst {redisConnection:redis}=require(process.cwd()+'/dist/library/surefy/src/config/redis.config');\nconst db=require(process.cwd()+'/dist/library/surefy/src/database').default;\nconst {beginWorkerDrain}=require(process.cwd()+'/dist/src/workers/drain');\nconst {startWorkerHealth}=require(process.cwd()+'/dist/src/workers/health');\nlet stopping=false;\nconst server=startWorkerHealth(()=>!stopping&&redis.status==='ready'&&worker.isRunning()&&!worker.isPaused());\nserver.on('error',e=>{console.error('Campaign health server failed',e.message);process.exit(1)});\nasync function stop(signal){if(stopping)return;stopping=true;beginWorkerDrain();console.log('Campaign worker draining',signal);try{await worker.close();await new Promise(resolve=>server.close(resolve));await queue.close();await redis.quit();await db.destroy();process.exit(0)}catch(e){console.error('Campaign worker drain failed',e.message);process.exit(1)}}\nprocess.once('SIGTERM',()=>void stop('SIGTERM'));process.once('SIGINT',()=>void stop('SIGINT'));\n"
+            ],
+            "command": [
+              "node"
+            ],
+            "env": [
+              {
+                "name": "NODE_ENV",
+                "value": "production"
+              },
+              {
+                "name": "PORT",
+                "value": "8000"
+              },
+              {
+                "name": "REDIS_HOST",
+                "value": "incoming-redis.default.svc.cluster.local"
+              },
+              {
+                "name": "DB_IDLE_TRANSACTION_TIMEOUT_MS",
+                "value": "60000"
+              },
+              {
+                "name": "WORKER_MODE",
+                "value": "true"
+              },
+              {
+                "name": "DB_POOL_MAX",
+                "value": "8"
+              },
+              {
+                "name": "DB_STATEMENT_TIMEOUT_MS",
+                "value": "60000"
+              },
+              {
+                "name": "NODE_OPTIONS",
+                "value": "--max-old-space-size=1024"
+              },
+              {
+                "name": "WORKER_HEALTH_PORT",
+                "value": "8002"
+              },
+              {
+                "name": "CAMPAIGN_MESSAGE_CONCURRENCY",
+                "value": "4"
+              }
+            ],
+            "envFrom": [
+              {
+                "secretRef": {
+                  "name": "soft7-env-domains-41f36e3-20261120-075023"
+                }
+              }
+            ],
+            "image": "docker.io/library/incoming-api:main-b8542a0-20261127",
+            "imagePullPolicy": "IfNotPresent",
+            "livenessProbe": {
+              "failureThreshold": 3,
+              "httpGet": {
+                "path": "/live",
+                "port": "worker-health",
+                "scheme": "HTTP"
+              },
+              "periodSeconds": 10,
+              "successThreshold": 1,
+              "timeoutSeconds": 3
+            },
+            "name": "incoming-campaign-worker",
+            "ports": [
+              {
+                "containerPort": 8002,
+                "name": "worker-health",
+                "protocol": "TCP"
+              }
+            ],
+            "readinessProbe": {
+              "failureThreshold": 2,
+              "httpGet": {
+                "path": "/ready",
+                "port": "worker-health",
+                "scheme": "HTTP"
+              },
+              "periodSeconds": 10,
+              "successThreshold": 1,
+              "timeoutSeconds": 3
+            },
+            "resources": {
+              "limits": {
+                "cpu": "2",
+                "ephemeral-storage": "2Gi",
+                "memory": "2Gi"
+              },
+              "requests": {
+                "cpu": "500m",
+                "ephemeral-storage": "100Mi",
+                "memory": "512Mi"
+              }
+            },
+            "startupProbe": {
+              "failureThreshold": 36,
+              "httpGet": {
+                "path": "/live",
+                "port": "worker-health",
+                "scheme": "HTTP"
+              },
+              "periodSeconds": 5,
+              "successThreshold": 1,
+              "timeoutSeconds": 3
+            },
+            "terminationMessagePath": "/dev/termination-log",
+            "terminationMessagePolicy": "File",
+            "volumeMounts": [
+              {
+                "mountPath": "/usr/app/uploads",
+                "name": "incoming-api-uploads"
+              }
+            ]
+          }
+        ],
+        "dnsPolicy": "ClusterFirst",
+        "nodeSelector": {
+          "kubernetes.io/hostname": "gqozk59ufa"
+        },
+        "restartPolicy": "Always",
+        "schedulerName": "default-scheduler",
+        "securityContext": {},
+        "terminationGracePeriodSeconds": 180,
+        "volumes": [
+          {
+            "hostPath": {
+              "path": "/home/aakanksha/.local/share/soft7/uploads",
+              "type": "Directory"
+            },
+            "name": "incoming-api-uploads"
+          }
+        ]
+      }
+    }
+  }
+}

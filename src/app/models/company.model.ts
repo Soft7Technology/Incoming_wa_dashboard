@@ -1,6 +1,7 @@
 import { BaseModel } from '@surefy/models/base.model';
 import HTTP400Error from '@surefy/exceptions/HTTP400Error';
 import HTTP404Error from '@surefy/exceptions/HTTP404Error';
+import { findSuspendedCompanyAccess, findSuspendedCompanyLoginBranding } from '@surefy/utils/companySuspensionAccess';
 
 class CompanyModel extends BaseModel {
   constructor() {
@@ -9,9 +10,10 @@ class CompanyModel extends BaseModel {
 
   /** Background sends must recheck account state even when no JWT request is involved. */
   async canSend(companyId: string, userId: string) {
-    return this.db('companies as c').join('users as u', 'u.company_id', 'c.id')
+    return await this.db('companies as c').join('users as u', 'u.company_id', 'c.id')
       .where({ 'c.id': companyId, 'u.id': userId, 'c.status': 'active', 'u.status': 'active' })
-      .whereNull('c.deleted_at').whereNull('u.deleted_at').first('c.id');
+      .whereNull('c.deleted_at').whereNull('u.deleted_at').first('c.id')
+      || await findSuspendedCompanyAccess(this.db, companyId, userId);
   }
 
   async findById(id: string) {
@@ -54,8 +56,8 @@ class CompanyModel extends BaseModel {
     const columns = ['id', 'name', 'logo', 'domain'];
     if (domains.length) {
       if (domains.length !== 1 || domains[0].status !== 'active' || domains[0].ssl_status !== 'active') return undefined;
-      return this.query().where({ id: domains[0].company_id, status: 'active' }).whereNull('deleted_at')
-        .select(columns).first();
+      return await this.query().where({ id: domains[0].company_id, status: 'active' }).whereNull('deleted_at')
+        .select(columns).first() || await findSuspendedCompanyLoginBranding(this.db, domains[0].company_id);
     }
     // Preserve legacy company-domain lookups when no domain registration exists.
     const companies = await this.query().where({ domain: domain_name, status: 'active' }).whereNull('deleted_at')

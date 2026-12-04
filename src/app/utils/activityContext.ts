@@ -8,6 +8,7 @@ export interface ActivityContext {
   api_endpoint: string;
   ip_address: string;
   user_agent: string;
+  impersonatedBy?: string;
 }
 // AsyncLocalStorage isolates actor metadata and deduplication across concurrent requests.
 export const activityContext = new AsyncLocalStorage<ActivityContext>();

@@ -20,6 +20,11 @@ class SuperAdminService {
     if (companyId !== undefined) validate.uuid(companyId, 'companyId');
     return model.userDetails(id, companyId);
   }
+  async userActivities(userId: string, query: Record<string, unknown>) {
+    validate.uuid(userId, 'userId');
+    const user = await model.user(userId);
+    return this.userCollection('activities', query, user.company_id, userId);
+  }
   userOverview(companyId: string, userId: string) {
     validate.uuid(companyId, 'companyId');
     validate.uuid(userId, 'userId');

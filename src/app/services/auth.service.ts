@@ -15,6 +15,7 @@ import companyDomainModel from '../models/companyDomain.model';
 import { assertStrongPassword } from '../utils/passwordPolicy';
 import subscriptionModel from '../models/subscription.model';
 import { newTrialDays } from '../utils/freeTrialPolicy';
+import { findSuspendedCompanyAccess } from '@surefy/utils/companySuspensionAccess';
 
 interface LoginCredentials {
   identifier: string; // email or phone
@@ -31,6 +32,9 @@ interface JWTPayload {
   role: string;
   companyId?: string;
   ownerId?: string;
+  purpose?: string;
+  impersonatedBy?: string;
+  impersonationSessionId?: string;
 }
 
 class AuthService {
@@ -77,7 +81,8 @@ class AuthService {
   }
 
   /** Internal session issuer. Call only after independently verifying authentication. */
-  async createSession(user: any, ipAddress: string, resolvedDomain = '') {
+  async createSession(user: any, ipAddress: string, resolvedDomain = '', impersonation?: { actorId: string; sessionId: string }) {
+    if (impersonation && !process.env.JWT_SECRET) throw new Error('JWT_SECRET must be configured for delegated login');
     if (user.deleted_at || user.status !== 'active') {
       throw new HTTP401Error({ message: 'Your account is not active. Please contact your administrator.' });
     }
@@ -85,7 +90,8 @@ class AuthService {
     let company = null;
     if (user.company_id) {
       company = await CompanyModel.findById(user.company_id);
-      if (user.role !== 'superadmin' && (!company || company.deleted_at || company.status !== 'active')) {
+      if (user.role !== 'superadmin' && (!company || company.deleted_at ||
+          (company.status !== 'active' && !await findSuspendedCompanyAccess(db, user.company_id, user.id)))) {
         throw new HTTP401Error({ message: 'Your company is not active. Please contact your administrator.' });
       }
     }
@@ -138,7 +144,7 @@ class AuthService {
     }
 
     // Update last login
-    await UserModel.updateLastLogin(user.id, ipAddress);
+    if (!impersonation) await UserModel.updateLastLogin(user.id, ipAddress);
 
     // Generate JWT token — include ownerId so all queries use inviter's data
     const token = this.generateToken({
@@ -148,17 +154,27 @@ class AuthService {
       role: user.role,
       companyId: user.company_id,
       ownerId,
-    });
+      ...(impersonation ? { purpose: 'superadmin-impersonation', impersonatedBy: impersonation.actorId,
+        impersonationSessionId: impersonation.sessionId } : {}),
+    }, impersonation ? '15m' : this.JWT_EXPIRES_IN);
 
     // Remove password from response
     const { password: _, ...userWithoutPassword } = user;
+    // Delegation returns only dashboard profile fields, never stored integration credentials.
+    const sessionUser = impersonation ? Object.fromEntries(
+      ['id', 'company_id', 'name', 'email', 'phone', 'role', 'status', 'assigned_plan', 'created_at', 'updated_at', 'last_login_at']
+        .map(key => [key, userWithoutPassword[key]]),
+    ) : userWithoutPassword;
+    const sessionCompany = impersonation && company ? Object.fromEntries(
+      ['id', 'name', 'email', 'phone', 'domain', 'status'].map(key => [key, company[key]]),
+    ) : company;
 
     const domainName = resolvedDomain || null;
     const domainInfo = domainName ? { hostname: domainName, domain: domainName, domain_name: domainName, website_domain: domainName } : { hostname: null };
 
     return {
       data: {
-        ...userWithoutPassword,
+        ...sessionUser,
         has_password: typeof user.password === 'string' && user.password.length > 0,
         plan_active: activePlan ? activePlan.active : false,
         plan_name: activePlan ? activePlan.plan_name : null,
@@ -169,9 +185,10 @@ class AuthService {
         owner_id: ownerId,
         ...domainInfo,
       },
-      company,
+      company: sessionCompany,
       token,
-      expiresIn: this.JWT_EXPIRES_IN,
+      expiresIn: impersonation ? '15m' : this.JWT_EXPIRES_IN,
+      ...(impersonation ? { impersonation: { actor_id: impersonation.actorId, session_id: impersonation.sessionId, expires_in: 900 } } : {}),
       ...domainInfo,
     };
   }
@@ -452,9 +469,9 @@ class AuthService {
   /**
    * Generate JWT token
    */
-  private generateToken(payload: JWTPayload): string {
+  private generateToken(payload: JWTPayload, expiresIn = this.JWT_EXPIRES_IN): string {
     return jwt.sign(payload, this.JWT_SECRET, {
-      expiresIn: this.JWT_EXPIRES_IN,
+      expiresIn,
     } as jwt.SignOptions);
   }
 
@@ -530,6 +547,9 @@ class AuthService {
       throw new HTTP400Error({ message: 'Invalid or expired token' });
     }
 
+    if (typeof decoded !== 'string' && decoded.purpose === 'superadmin-impersonation') {
+      throw new HTTP400Error({ message: 'A delegated session cannot reset a password' });
+    }
     const { userId }:any = decoded;
 
     const hashedPassword = await this.hashPassword(newPassword);

@@ -1,3 +1,4 @@
+import { findSuspendedCompanyAccess } from '@surefy/utils/companySuspensionAccess';
 import { Knex } from 'knex';
 import { randomUUID } from 'crypto';
 import db from '@surefy/database';
@@ -215,7 +216,7 @@ export class ShopifyService {
       const company = await trx('companies')
         .where({ id: session.company_id, status: 'active' })
         .whereNull('deleted_at')
-        .first();
+        .first() || await findSuspendedCompanyAccess(trx, session.company_id, session.owner_id);
       if (!user || !company) fail(403, 'The RSVPDesk account is inactive.');
       const prior = await trx('shopify_connections').where({ shop_domain: shop }).first();
       if (prior && (prior.company_id !== session.company_id || prior.owner_id !== session.owner_id))
@@ -985,7 +986,7 @@ export class ShopifyService {
         const company = await trx('companies')
           .where({ id: connection.company_id, status: 'active' })
           .whereNull('deleted_at')
-          .first();
+          .first() || await findSuspendedCompanyAccess(trx, connection.company_id, connection.owner_id);
         if (!bot || !user || !company) fail(401, 'Shopify test flow owner is not active.');
         verifyWebhook(
           raw,

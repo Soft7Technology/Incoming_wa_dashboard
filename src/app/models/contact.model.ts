@@ -6,7 +6,7 @@ import phoneNumberModel from './phoneNumber.model';
 import { Knex } from 'knex';
 import HTTP400Error from '@surefy/exceptions/HTTP400Error';
 import { CampaignContactSelection } from '../interfaces/campaignContacts.interface';
-import { synchronizedContactFields } from '../utils/contactCustomFields';
+import { synchronizedContactFields, ATTRIBUTES_ONLY_ACCOUNT, canonicalContactAttributeName } from '../utils/contactCustomFields';
 
 function parseImportedPhone(value: unknown, code = '') {
   try { return parseStoredContactPhone(value, code); }
@@ -400,7 +400,7 @@ class ContactModel extends BaseModel {
         ([key, value]) => {
           query.whereRaw(
             `attributes->>? = ?`,
-            [key, value]
+            [userId === ATTRIBUTES_ONLY_ACCOUNT.userId ? canonicalContactAttributeName(key) : key, value]
           );
         }
       );

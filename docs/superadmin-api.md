@@ -4,6 +4,22 @@ Development examples are kept on the `dev` branch. Test pages and Postman collec
 
 Base path: `/v1/super-admin`. Send `Authorization: Bearer <superadmin-login-JWT>` and `Content-Type: application/json`. The live users table must show role `superadmin`, status `active`, and no deleted_at value; an old JWT role cannot grant access after demotion. User API keys are not accepted.
 
+### Individual access while a company is suspended
+
+By default company suspension blocks every company user. An operator can configure
+`SUSPENDED_COMPANY_USER_ACCESS=COMPANY_UUID:USER_UUID` on the API and workers to allow
+an individual account to continue using the panel and its integrations. Multiple
+entries are comma separated. This is server configuration, never a request or JWT flag.
+Keep the company suspended and activate only the named user through superadmin user
+management. The exception checks the live user status and the assigned plan's owner,
+company, `active=true`, `status=COMPLETED`, start date and expiry on each access.
+Deleted/inactive companies and suspended/deleted users remain blocked. Removing the
+configuration or suspending the user revokes access. Company status changes retain
+their existing cascade to users; a later suspension requires explicitly reactivating
+the intended account. Company wallet top-ups retain their active-company requirement.
+Login branding can load for a company with an eligible exception, but Google signup
+remains disabled while the company is suspended.
+
 ## Dashboard and detail APIs
 
 | Method | Path                    | Result                                                                   |

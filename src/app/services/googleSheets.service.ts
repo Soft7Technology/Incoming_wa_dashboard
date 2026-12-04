@@ -1,3 +1,4 @@
+import { findSuspendedCompanyAccess } from '@surefy/utils/companySuspensionAccess';
 import { Knex } from 'knex';
 import { createHash } from 'crypto';
 import * as fs from 'fs/promises';
@@ -121,7 +122,7 @@ export class GoogleSheetsService {
       const company = await trx('companies')
         .where({ id: scope.companyId, status: 'active' })
         .whereNull('deleted_at')
-        .first();
+        .first() || await findSuspendedCompanyAccess(trx, scope.companyId, scope.ownerId);
       if (
         !user ||
         !company ||

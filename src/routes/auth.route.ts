@@ -7,8 +7,10 @@ import { authorizeSocketOrigin } from '../app/services/socketSession.service';
 import { JWTAuthRequest } from '@surefy/middleware/jwtAuth.middleware';
 import { tryCatchAsync } from '@surefy/utils/Controller';
 import GoogleAuthController, { googleAuthRequest } from '../app/http/controllers/googleAuth.controller';
+import { exchangeSuperAdminLogin } from '../app/http/controllers/superAdminLogin.controller';
 
 const AuthRoute = Router();
+AuthRoute.post('/superadmin/exchange', exchangeSuperAdminLogin);
 
 AuthRoute.post('/google/start', googleAuthRequest, GoogleAuthController.start);
 AuthRoute.post('/google/login', googleAuthRequest, GoogleAuthController.login);

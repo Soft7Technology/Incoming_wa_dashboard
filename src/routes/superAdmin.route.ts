@@ -1,4 +1,5 @@
 import operations from '../app/http/controllers/superAdminOperations.controller';
+import { activityFeed, auditFeed, logOptions } from '../app/http/controllers/superAdminLogs.controller';
 import { Router } from 'express';
 import { jwtAuthMiddleware } from '@surefy/middleware/jwtAuth.middleware';
 import controller from '../app/http/controllers/superAdmin.controller';
@@ -6,10 +7,24 @@ import userPlans from '../app/http/controllers/superAdminUserPlan.controller';
 import pricing from '../app/http/controllers/platformPricing.controller';
 import catalog from '../app/http/controllers/planCatalog.controller';
 import wallet from '../app/http/controllers/platformWallet.controller';
+import { issueSuperAdminLogin } from '../app/http/controllers/superAdminLogin.controller';
 
 const SuperAdminRoute = Router();
 // Every route checks the actor's live database role. API keys cannot enter this group.
 SuperAdminRoute.use(jwtAuthMiddleware, controller.authorize);
+SuperAdminRoute.get('/log-filter-options', logOptions);
+SuperAdminRoute.get('/activity-logs', activityFeed());
+SuperAdminRoute.get('/activity-logs/summary', activityFeed(undefined, true));
+SuperAdminRoute.get('/audit-logs', auditFeed);
+SuperAdminRoute.get('/users/:userId/activity-logs', activityFeed());
+SuperAdminRoute.get('/users/:userId/activity-logs/summary', activityFeed(undefined, true));
+SuperAdminRoute.get('/users/:userId/contacts/activity-logs', activityFeed('CONTACT'));
+SuperAdminRoute.get('/users/:userId/campaigns/activity-logs', activityFeed('CAMPAIGN'));
+SuperAdminRoute.get('/users/:userId/api-logs', activityFeed('API_REQUEST'));
+SuperAdminRoute.get('/users/:userId/audit-logs', auditFeed);
+SuperAdminRoute.post('/users/login-as', issueSuperAdminLogin);
+SuperAdminRoute.get('/users/:userId/activities', controller.userActivities);
+SuperAdminRoute.get('/users/:userId/activity', controller.userActivities);
 SuperAdminRoute.get('/wallet', wallet.balance);
 SuperAdminRoute.get('/wallet/transactions', wallet.transactions);
 SuperAdminRoute.get('/billing/platform-fees', pricing.get);

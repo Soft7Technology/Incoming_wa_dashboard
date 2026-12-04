@@ -48,6 +48,20 @@ function fixture({contacts=[], saved=contacts, excluded=[], wrongSender=false, t
 }
 const payload={name:'Test',phone_number_id:'payload-sender',template_id:'template'};
 
+test('attributes-only account resolves legacy mapping aliases from attributes and ignores retired values',()=>{
+ const f=fixture();
+ const account=customFields.ATTRIBUTES_ONLY_ACCOUNT;
+ const contact={user_id:account.userId,company_id:account.companyId,
+  attributes:{'Check In Date':'24 Nov','Check In Date (alternate)':'19 Nov',zero:0,active:false,'order.total':42},
+  custom_fields:{'Check-in Date':'stale',zero:100}};
+ const result=f.service.resolveTemplateVariables(contact,{
+  '1':{field:'contact.custom_fields.Check-in Date'},'2':{field:'attributes.Check_In Date'},
+  '3':{field:'contact.attributes.Check In Date (alternate)'},'4':{field:'custom_fields.zero'},
+  '5':{field:'attributes.active'},'6':{field:'attributes.order.total'},
+ });
+ assert.deepEqual(JSON.parse(JSON.stringify(result)),{'1':'24 Nov','2':'24 Nov','3':'19 Nov','4':'0','5':'false','6':'42'});
+});
+
 function workerPayloadBuilder() {
  const exports={};
  const deps={

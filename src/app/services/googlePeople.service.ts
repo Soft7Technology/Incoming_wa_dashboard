@@ -1,3 +1,4 @@
+import { findSuspendedCompanyAccess } from '@surefy/utils/companySuspensionAccess';
 import { Knex } from 'knex';
 import { createHash } from 'crypto';
 import db from '@surefy/database';
@@ -39,7 +40,7 @@ export class GooglePeopleService {
     const company = await trx('companies')
       .where({ id: scope.companyId, status: 'active' })
       .whereNull('deleted_at')
-      .first();
+      .first() || await findSuspendedCompanyAccess(trx, scope.companyId, scope.ownerId);
     if (!user || !company) fail(403, 'The Google Contacts account owner or company is inactive.');
   }
   private async client(scope: PeopleScope, trx: Knex | Knex.Transaction = this.database): Promise<PeopleOAuthClient> {

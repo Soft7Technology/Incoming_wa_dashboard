@@ -1,5 +1,34 @@
 Contact attributes and campaign mappings
 
+Operations@thersvpdesk.com now uses attributes-only contact storage in the
+original database and its Render copy. This account's custom_fields JSON is
+empty. An account-scoped database trigger redirects legacy imports and edits
+to attributes and normalizes known spelling variants such as Check-in Date,
+Check In Date and Check_In Date to Check In Date. Other accounts are unchanged.
+The shared custom_fields database column must remain for those other accounts.
+
+Both date pairs on the conflicting live contact were preserved. The second
+pair is named Check In Date (alternate) and Check Out Date (alternate).
+Values previously stored under an empty name are retained as Unnamed Field.
+Configured columns and contact IDs remain. Campaign field mappings were
+rewritten without changing saved recipient variables or sending any messages.
+
+The account migration is scripts/migrate-rsvp-contact-attributes.cjs; its
+database rules are scripts/rsvp-contact-attributes.sql. Backups and verification
+reports are kept under the ignored tmp/contact-attributes directory.
+The script defaults to a read-only plan; --apply performs the transaction.
+CONTACT_ATTRIBUTES_DATABASE_URL selects one of the two explicitly allowed DBs.
+
+Backend source now also omits custom_fields from this account's contact and
+campaign-preview responses and supports old campaign field-name aliases.
+Those API response changes require deployment of the API/workers. The database
+rules are already active independently of that deployment.
+The backend cannot control a frontend that independently lists each configured
+column and each matching attribute as two options. Such a selector should use
+one option per normalized name, mapping configured columns to attributes.
+
+For accounts that have not migrated:
+
 Contact create/edit and imports save the same merged custom data in both
 attributes and custom_fields. The two fields are compatibility aliases.
 Prefer sending only attributes from the frontend. Existing clients sending

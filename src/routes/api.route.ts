@@ -1,4 +1,5 @@
 import SuperAdminRoute from './superAdmin.route';
+import { requestActivity } from '../app/middleware/requestActivity.middleware';
 import { Router } from 'express';
 import AuthRoute from './auth.route';
 import AdminRoute from './admin.route';
@@ -12,6 +13,7 @@ import ShopifyPublicRoute from './shopifyPublic.route';
 import AutomationFlowPublicRoute from './automationFlowPublic.route';
 
 const ApiRoute = Router();
+ApiRoute.use(requestActivity);
 
 /**
  * Route Structure:

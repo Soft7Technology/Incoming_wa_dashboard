@@ -4,7 +4,8 @@
   "description": "Console API is a surefy meta services microservice for WhatsApp Business API management",
   "main": "index.js",
   "scripts": {
-    "test:support": "node --test tests/support-live.test.cjs",
+    "test:superadmin-login": "node --test tests/superadmin-login.test.cjs tests/superadmin.test.cjs",
+    "test:support": "node --test tests/support-live.test.cjs tests/support-email.test.cjs",
     "test:automation": "node --test tests/automation-*.test.cjs",
     "start:automation-worker": "node dist/src/scripts/automationWorker.js",
     "dev:automation-worker": "node -r dotenv/config -r ts-node/register/transpile-only -r tsconfig-paths/register src/scripts/automationWorker.ts",

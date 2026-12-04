@@ -11,6 +11,26 @@ function load(file, deps) {
 }
 const fields=load('src/app/utils/contactCustomFields.ts',{'@surefy/exceptions/HTTP400Error':HttpError});
 const plain=value=>JSON.parse(JSON.stringify(value));
+const attributesAccount={user_id:fields.ATTRIBUTES_ONLY_ACCOUNT.userId,company_id:fields.ATTRIBUTES_ONLY_ACCOUNT.companyId};
+
+test('migrated account stores attributes only and folds date spelling aliases',()=>{
+ const stored={...attributesAccount,attributes:{'Check In Date':'20 Nov',meal:'Veg'},custom_fields:{}};
+ const result=fields.synchronizedContactFields({custom_fields:{'Check-in Date':'21 Nov',amount:0,active:false}},stored);
+ assert.deepEqual(plain(result),{attributes:{'Check In Date':'21 Nov',meal:'Veg',amount:0,active:false},custom_fields:{}});
+ assert.throws(()=>fields.synchronizedContactFields({...attributesAccount,attributes:{'Check-in Date':'20 Nov','Check In Date':'21 Nov'}}),/Conflicting values/);
+ const other=fields.synchronizedContactFields({...attributesAccount,user_id:'other',attributes:{hotel:'Example'}});
+ assert.deepEqual(plain(other.attributes),plain(other.custom_fields));
+});
+
+test('attributes-only API output omits legacy field without mutating storage or another account',()=>{
+ const contact={...attributesAccount,attributes:{'Check In Date':'20 Nov'},custom_fields:{}};
+ assert.equal(Object.hasOwn(fields.presentContactFields(contact),'custom_fields'),false);
+ assert.equal(Object.hasOwn(contact,'custom_fields'),true);
+ const other={...contact,user_id:'other'};
+ assert.equal(fields.presentContactFields(other),other);
+ assert.equal(fields.findContactFieldKey(contact.attributes,'Check-in Date',true),'Check In Date');
+ assert.equal(fields.findContactFieldKey(contact.attributes,'Check-in Date'),undefined);
+});
 
 test('editing imported attributes merges both columns without losing unrelated values',()=>{
  const stored={attributes:{'Check-In Date':'20 Nov','Check-Out Date':'24 Nov'},custom_fields:{meal:'Veg'}};

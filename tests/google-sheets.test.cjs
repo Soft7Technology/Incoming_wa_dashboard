@@ -45,7 +45,7 @@ function load(file, deps = {}) {
       console,
       __dirname: path.dirname(path.resolve(file)),
       __filename: path.resolve(file),
-      require: (id) => (Object.hasOwn(deps, id) ? deps[id] : require(id)),
+      require: (id) => (Object.hasOwn(deps, id) ? deps[id] : id.endsWith('/companySuspensionAccess') ? load('library/surefy/src/utils/companySuspensionAccess.ts') : require(id)),
     },
   );
   return exports;

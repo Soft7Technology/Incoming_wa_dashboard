@@ -12,7 +12,7 @@ function load(file, dependencies) {
   const code = require('typescript').transpileModule(fs.readFileSync(file, 'utf8'), {
     compilerOptions: { target: 7, module: 1, esModuleInterop: true },
   }).outputText;
-  vm.runInNewContext(code, { exports, require: id => Object.hasOwn(dependencies, id) ? dependencies[id] : require(id),
+  vm.runInNewContext(code, { exports, require: id => Object.hasOwn(dependencies, id) ? dependencies[id] : id.endsWith('/companySuspensionAccess') ? load('library/surefy/src/utils/companySuspensionAccess.ts', {}) : require(id),
     process, Buffer, URL, Date, console, setInterval, clearInterval, __dirname: path.dirname(path.resolve(file)) });
   return exports;
 }

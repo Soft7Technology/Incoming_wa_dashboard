@@ -22,6 +22,7 @@ function load(file, deps) {
       require: (name) => {
         if (name === '../utils/platformOrganization') return load('src/app/utils/platformOrganization.ts', {});
         if (name === '../utils/creditLedger') return load('src/app/utils/creditLedger.ts', {});
+        if (name.endsWith('/companySuspensionAccess')) return load('library/surefy/src/utils/companySuspensionAccess.ts', {});
         assert.ok(name in deps, name);
         return deps[name];
       },

@@ -1,3 +1,4 @@
+import { findSuspendedCompanyAccess } from '@surefy/utils/companySuspensionAccess';
 import db from '@surefy/database';
 import { Knex } from 'knex';
 import { randomUUID } from 'crypto';
@@ -145,7 +146,7 @@ export class ShopifyFlowWebhookService {
     const company = await this.database('companies')
       .where({ id: connection.company_id, status: 'active' })
       .whereNull('deleted_at')
-      .first();
+      .first() || await findSuspendedCompanyAccess(this.database, connection.company_id, connection.owner_id);
     if (!bot || !user || !company) fail(401, 'The Shopify test flow owner is not active.');
     const query = () =>
       this.database('shopify_events')

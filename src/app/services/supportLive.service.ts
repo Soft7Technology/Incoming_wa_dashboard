@@ -1,4 +1,6 @@
+import { findSuspendedCompanyAccess } from '@surefy/utils/companySuspensionAccess';
 import { randomUUID } from 'node:crypto';
+import { notifyNewSupportTicket } from './supportEmail.service';
 import { Knex } from 'knex';
 import db from '@surefy/database';
 import HTTP400Error from '@surefy/exceptions/HTTP400Error';
@@ -13,14 +15,14 @@ type Actor = { id: string; company_id: string; role: string; name: string; email
 const conflict = (message: string) => new CustomError(message, HttpStatusCode.CONFLICT);
 
 export class SupportLiveService {
-  constructor(private readonly database: Knex = db) {}
+  constructor(private readonly database: Knex = db, private readonly notifyTicket = notifyNewSupportTicket) {}
 
   async actor(scope: SupportScope, connection: Connection = this.database): Promise<Actor> {
     if (!scope.userId || !scope.companyId) throw new HTTP403Error({ message: 'User and company context are required' });
     const user = await connection('users').where({ id: scope.userId, company_id: scope.companyId, status: 'active' })
       .whereNull('deleted_at').first('id', 'company_id', 'role', 'name', 'email', 'phone');
     const company = user && await connection('companies').where({ id: scope.companyId, status: 'active' })
-      .whereNull('deleted_at').first('id');
+      .whereNull('deleted_at').first('id') || (user && await findSuspendedCompanyAccess(connection, scope.companyId, scope.userId));
     if (!user || !company) throw new HTTP403Error({ message: 'The support account is not active in this company' });
     return { ...user, admin: ['admin', 'company'].includes(user.role) };
   }
@@ -85,7 +87,7 @@ export class SupportLiveService {
     const channel = body.channel === undefined ? defaultChannel : body.channel;
     if (!['ticket', 'live_chat'].includes(channel)) throw new HTTP400Error({ message: 'channel must be ticket or live_chat' });
     const requestId = body.client_request_id === undefined ? null : supportUuid(body.client_request_id, 'client_request_id');
-    return this.database.transaction(async connection => {
+    const result = await this.database.transaction(async connection => {
       const actor = await this.actor(scope, connection);
       const adminId = body.admin_id == null ? null : await this.adminFor(actor, body.admin_id, connection);
       const name = body.name === undefined ? actor.name : supportText(body.name, 'name', 255);
@@ -102,14 +104,16 @@ export class SupportLiveService {
         if (!existing || existing.message !== message || existing.subject !== subject || existing.channel !== channel) {
           throw conflict('client_request_id was already used for a different ticket');
         }
-        return existing;
+        return { ticket: existing, created: false };
       }
       await connection('ticket_conversation').insert({
         id: randomUUID(), ticket_id: ticket.id, company_id: actor.company_id, user_id: actor.id,
         user_name: actor.name, user_email: actor.email, user_phone: actor.phone || null, message,
       });
-      return ticket;
+      return { ticket, created: true };
     });
+    if (result.created) await this.notifyTicket(result.ticket);
+    return result.ticket;
   }
 
   async messages(scope: SupportScope, id: unknown, input: Record<string, unknown> = {}) {

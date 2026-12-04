@@ -5,6 +5,7 @@ import creditTopups from '../app/http/controllers/creditTopup.controller';
 import payments from '../app/http/controllers/payment.controller';
 
 const WebhookPublicRoute = Router();
+
 WebhookPublicRoute.post('/razorpay/company-payments/:gatewayId', payments.paymentLinkWebhook);
 WebhookPublicRoute.post('/razorpay/credits', creditTopups.webhook);
 WebhookPublicRoute.get('/razorpay/credits/reference-qr', creditTopups.referenceQr);

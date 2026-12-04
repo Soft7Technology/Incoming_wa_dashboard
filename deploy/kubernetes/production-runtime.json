@@ -75,7 +75,7 @@
                   },
                   {
                     "name": "REDIS_HOST",
-                    "value": "172.20.0.2"
+                    "value": "incoming-redis.default.svc.cluster.local"
                   },
                   {
                     "name": "DB_IDLE_TRANSACTION_TIMEOUT_MS",
@@ -237,7 +237,7 @@
                   },
                   {
                     "name": "REDIS_HOST",
-                    "value": "172.20.0.2"
+                    "value": "incoming-redis.default.svc.cluster.local"
                   },
                   {
                     "name": "DB_IDLE_TRANSACTION_TIMEOUT_MS",

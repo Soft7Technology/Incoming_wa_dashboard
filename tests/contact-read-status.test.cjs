@@ -13,10 +13,12 @@ function load(file, deps) {
   const code = ts.transpileModule(fs.readFileSync(file, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, esModuleInterop: true },
   }).outputText;
-  vm.runInNewContext(code, { exports, require: name => name.endsWith('/activePhone') ? require('./helpers/active-phone.cjs') : name.endsWith('/databaseErrors') ? require('./helpers/background-database.cjs').databaseErrors : deps[name] || {}, console: { log() {}, warn() {} } });
+  vm.runInNewContext(code, { exports, require: name => name.endsWith('/contactCustomFields')
+    ? load('src/app/utils/contactCustomFields.ts', { '@surefy/exceptions/HTTP400Error': HttpError })
+    : name.endsWith('/activePhone') ? require('./helpers/active-phone.cjs') : name.endsWith('/databaseErrors') ? require('./helpers/background-database.cjs').databaseErrors : deps[name] || {}, console: { log() {}, warn() {} } });
   return exports.default ?? exports;
 }
-function fixture() {
+function fixture(contactOverride = {}) {
   const db = knex({ client: 'pg' });
   const queries = [];
   class BaseModel {
@@ -27,7 +29,7 @@ function fixture() {
     '@surefy/models/base.model': { BaseModel },
     '@surefy/exceptions/HTTP400Error': HttpError,
   });
-  const contacts = [{ id: 'contact', user_id: 'owner', company_id: 'company', phone_number_id: 'sender' }];
+  const contacts = [{ id: 'contact', user_id: 'owner', company_id: 'company', phone_number_id: 'sender', ...contactOverride }];
   db.client.runner = builder => ({ run: async () => {
     const query = builder.toSQL();
     queries.push(query);
@@ -47,6 +49,18 @@ function fixture() {
   });
   return { db, model, service, queries, BaseModel, messages };
 }
+
+test('contact listing omits retired custom fields only for the migrated owner', async () => {
+  const account={user_id:'b673e9ea-51ad-4b44-887f-8ae9abec078e',company_id:'290a584d-2ec0-4846-bdeb-a2d93670fa5e'};
+  for(const own of [account,{user_id:'owner',company_id:'company'}]){
+    const f=fixture({...own,attributes:{'Check In Date':'24 Nov'},custom_fields:{}});
+    try{
+      const result=await f.service.getContacts(own.user_id,{},undefined,own.company_id);
+      assert.equal(Object.hasOwn(result.contacts[0],'custom_fields'),own.user_id!==account.user_id);
+      assert.equal(result.contacts[0].attributes['Check In Date'],'24 Nov');
+    }finally{await f.db.destroy();}
+  }
+});
 
 test('read and unread use unviewed incoming messages with full account and phone scope', async () => {
   const { db, model } = fixture();

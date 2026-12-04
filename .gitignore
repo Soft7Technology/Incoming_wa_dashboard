@@ -37,6 +37,8 @@ backups/
 !/tests/subscription-plan-names.test.cjs
 !/tests/user-plan-independence.test.cjs
 !/tests/support-live.test.cjs
+!/tests/support-email.test.cjs
+!/tests/superadmin-login.test.cjs
 !/tests/automation-flows.test.cjs
 !/tests/automation-whatsapp.test.cjs
 !/tests/helpers/
@@ -63,6 +65,9 @@ backups/
 !/tests/dashboard-origins.test.cjs
 !/tests/team-invite.test.cjs
 !/tests/api-request-logs.test.cjs
+!/tests/superadmin-activity.test.cjs
 !/tests/contact-custom-fields.test.cjs
 !/tests/company-own-domain.test.cjs
 !/tests/company-branding.test.cjs
+!/tests/company-suspension-access.test.cjs
+!/tests/rsvp-contact-attribute-migration.test.cjs

@@ -18,7 +18,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { filter } from 'lodash';
 import db from '@surefy/database';
-import { parseContactCustomFields } from '../utils/contactCustomFields';
+import { parseContactCustomFields, presentContactFields, usesContactAttributesOnly } from '../utils/contactCustomFields';
 import { getDatabaseFailure, reportBackgroundError } from '@surefy/utils/databaseErrors';
 import { contactImportStatus } from '../utils/contactImportStatus';
 import { contactImportSource, ContactImportSource } from '../utils/contactSource';
@@ -69,7 +69,7 @@ class ContactService {
         await trx('contact_tags').whereIn('id', tagIds).increment('contact_count', 1);
       }
 
-      return contact;
+      return presentContactFields(contact);
     });
   }
 
@@ -178,6 +178,7 @@ class ContactService {
     const tagsMap = new Map(tagsData.map((item: any) => [item.contact_id, item.tags]));
     const latestByContact = new Map(latestMessages.map(row => [row.contact_id, row]));
     contacts.forEach((contact: any) => {
+      if (usesContactAttributesOnly(contact)) delete contact.custom_fields;
       contact.tags = tagsMap.get(contact.id) || [];
       const summary = latestByContact.get(contact.id);
       const lastMessage = summary?.last_message ?? null;
@@ -227,7 +228,7 @@ class ContactService {
     contact.unread_count = Number(summary?.unread_count ?? 0);
     contact.read_status = contact.unread_count > 0 ? 'unread' : contact.read_count > 0 ? 'read' : null;
 
-    return contact;
+    return presentContactFields(contact);
   }
 
   /**
@@ -294,7 +295,7 @@ class ContactService {
       await this.syncContactTags(userId,contactId, data.tag_ids);
     }
 
-    return updated;
+    return presentContactFields(updated);
   }
 
   /**
@@ -620,7 +621,7 @@ class ContactService {
    */
   async markContactAsInvalid(contactId: string, reason: string, details?: string) {
     const contact = await ContactModel.markAsInvalid(contactId, reason);
-    return contact;
+    return presentContactFields(contact);
   }
 
   /**
@@ -720,7 +721,8 @@ class ContactService {
     const page = parseInt(filters.page) || 1;
     const limit = parseInt(filters.limit) || 20;
     if (page < 1 || limit < 1) throw new HTTP400Error({ message: 'page and limit must be positive integers' });
-    return ContactListRelationModel.getContactsPage(listId, filters, page, limit);
+    const result = await ContactListRelationModel.getContactsPage(listId, filters, page, limit);
+    return { ...result, contacts: result.contacts.map(presentContactFields) };
   }
 
   async deleteList(listId: string) {
@@ -776,11 +778,12 @@ class ContactService {
   }
 
   async getContactsByUserId(userId: string) {
-    return ContactModel.findByUserId(userId);
+    return (await ContactModel.findByUserId(userId)).map(presentContactFields);
   }
 
   async findContactByPhone(userId: string, phoneNumber: string, countryCode?: string, phoneNumberId?: string, companyId?: string) {
-    return ContactModel.findOwnedByPhone(userId, phoneNumber, phoneNumberId, companyId, countryCode);
+    const contact = await ContactModel.findOwnedByPhone(userId, phoneNumber, phoneNumberId, companyId, countryCode);
+    return contact ? presentContactFields(contact) : contact;
   }
 
   async userAssignedContact(contactId: string, assigned_to: string) {
