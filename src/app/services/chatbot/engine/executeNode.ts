@@ -1,4 +1,5 @@
 import { runAiAgentNode } from '../aiAgentNode';
+import { isWhatsAppTemplateKey, resolveTemplateVariables } from '../whatsappTemplateNode';
 import phoneNumberModel from '../../../models/phoneNumber.model';
 import axios from 'axios';
 import { parseChatbotDelay } from '../../../utils/chatbotDelay';
@@ -412,7 +413,10 @@ export const executeNode = async ({
     /**
      * NORMAL Message NODES
     */
-    const response = await buildResponse(currentNode, session, bot);
+    const response = isWhatsAppTemplateKey(key)
+        ? { type: 'template', template_id: data.attributes?.template_id,
+            variables: resolveTemplateVariables(data.attributes?.variables, session.variables || {}) }
+        : await buildResponse(currentNode, session, bot);
     if (response?.stopChatbot) {
         console.log(
             "Session ended:",
@@ -659,7 +663,7 @@ export const executeNode = async ({
     }
 
     // Text and media sends continue automatically; interactive/question nodes wait.
-    if (key !== "@whatsapp/send-text-message" && key !== "@whatsapp/send-media-message") return response;
+    if (key !== "@whatsapp/send-text-message" && key !== "@whatsapp/send-media-message" && !isWhatsAppTemplateKey(key)) return response;
 
     const edge = bot.edges.find(
         (e: any) => e.source === currentNode.id

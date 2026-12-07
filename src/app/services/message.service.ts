@@ -633,7 +633,11 @@ class MessageService {
       status: statusUpdate.status,
       timestamp: new Date(statusUpdate.timestamp * 1000).toISOString(),
       error: statusUpdate.error,
-    });
+      phone_number_id: message.phone_number_id,
+      from: message.from_phone,
+      to: message.to_phone,
+      type: message.type,
+    }, message.user_id);
     return message;
   }
 
@@ -760,6 +764,14 @@ class MessageService {
       const message = await MessageModel.createIncoming(messagePayload);
       // The unique WAMID constraint also deduplicates deliveries racing across processes.
       if (!message) return null;
+      await WebhookService.triggerWebhook(message.company_id, 'message.received', {
+        message_id: message.id, wamid: message.wamid, phone_number_id: phoneNumber.id,
+        from: message.from_phone, to: message.to_phone, type: message.type,
+        timestamp: message.created_at, profile_name: message.profile_name, content: message.content,
+      }, phoneNumber.user_id).catch((error) => {
+        // A delivery-log failure must not interrupt opt-out handling or the chatbot.
+        console.error('[Webhook] Could not record incoming message event', message.id, error.message);
+      });
       const preferenceHandled = await contactOptOut.incoming(phoneNumber, contact, data.raw_message || data.content);
 
       console.log('Incoming message stored', message.id);
@@ -814,6 +826,16 @@ class MessageService {
 
     if (Array.isArray(response?.messages)) {
       return sendChatbotResponseBatch(response, (message) => this.sendChatBotMessage(phoneNumberId, to, message, replyToWamid));
+    }
+    if (response?.type === 'template') {
+      const phone = await PhoneNumberModel.findByPhoneNumberId(phoneNumberId);
+      if (!phone) throw new Error('Chatbot WhatsApp number not found');
+      assertActivePhone(phone);
+      const { prepareChatbotTemplate } = await import('./chatbot/whatsappTemplateNode');
+      const { record, template } = await prepareChatbotTemplate(phone, response.template_id, response.variables);
+      return this.sendMessage({ user_id: phone.user_id, company_id: phone.company_id,
+        phone_number_id: phone.id, campaign_id: null, to, type: 'template', template },
+        { phoneNumber: phone, templateRecord: record, allowUnverifiedRecipient: true, source: 'chatbot' });
     }
     response = normalizeChatbotResponse(response);
     if (!response) {

@@ -1,3 +1,4 @@
+import superAdminModel from '../models/superAdmin.model';
 import CompanyModel from '@surefy/console/models/company.model';
 import CreditTransactionModel from '@surefy/console/models/creditTransaction.model';
 import { AddCreditDto, DeductCreditDto } from '@surefy/console/interfaces/credit.interface';
@@ -44,38 +45,46 @@ class CreditService {
       balance: user.credit_balance || '0', platform_fee_total: total, last_transaction: last || null };
   }
 
+  async getPlatformTimeline(userId: string, query: Record<string, unknown>) {
+    uuid(userId, 'userId');
+    allowed(query, ['year']);
+    const year = query.year === undefined ? new Date().getUTCFullYear() : Number(query.year);
+    requireInput((query.year === undefined || typeof query.year === 'string') && Number.isInteger(year) && year >= 2000 && year <= 2100, 'year must be between 2000 and 2100');
+    const rows = await CreditTransactionModel.getPlatformTimeline(userId, year);
+    return { wallet_scope: 'platform', wallet_user_id: userId, currency: 'INR', timezone: 'UTC', year,
+      months: Array.from({ length: 12 }, (_, index) => {
+        const month = year + '-' + String(12 - index).padStart(2, '0');
+        const row = rows.find((row: { month: string; credits: string; debits: string; allocations?: string; wallet_debits?: string; transactions: string | number }) => row.month === month);
+        return { month, credits: row?.credits || '0.00', debits: row?.debits || '0.00',
+          allocations: row?.allocations || '0.00', wallet_debits: row?.wallet_debits || '0.00', transactions: Number(row?.transactions || 0) };
+      }) };
+  }
+
   async getPlatformTransactions(userId: string, query: Record<string, unknown> = {}) {
     uuid(userId, 'userId');
     allowed(query, ['page', 'limit', 'type', 'reference_type', 'from', 'to']);
     const { type, reference_type, ...rest } = query;
     requireInput(type === undefined || ['all', 'credit', 'debit', 'refund'].includes(type as string), 'Invalid transaction type');
-    requireInput(reference_type === undefined || PLATFORM_FEE_TYPES.includes(reference_type as string), 'Invalid platform fee reference_type');
+    requireInput(reference_type === undefined || [...PLATFORM_FEE_TYPES, 'superadmin_transfer', 'superadmin_allocation'].includes(reference_type as string), 'Invalid platform fee reference_type');
     const filters = { ...validateFilters(rest), type, reference_type };
     const result = await CreditTransactionModel.getPlatformTransactions(userId, filters);
     return { wallet_scope: 'platform', wallet_user_id: userId, ...result };
   }
 
   /**
-   * Grant company credits without debiting the platform wallet.
+   * Grant company credits atomically; the superadmin wallet is unchanged.
    */
   async addCredit(userId:string,data: AddCreditDto & { user_role?: string }) {
     if (data.user_role !== 'superadmin') {
       throw new HTTP401Error({ message: 'Only superadmin can add credits' });
     }
     const amount = creditAmount(data.amount);
-    return db.transaction(async trx => {
-      const company = await trx('companies').where({ id: data.company_id }).whereNull('deleted_at').forUpdate().first();
-      if (!company) throw new HTTP404Error({ message: 'Company not found' });
-      const [updatedCompany] = await trx('companies').where({ id: company.id })
-        .update({ credit_balance: trx.raw('credit_balance + ?::numeric', [amount]), updated_at: trx.fn.now() }).returning('*');
-      const [transaction] = await trx('credit_transactions').insert({
-        company_id: company.id, company_name: company.name, type: 'credit', amount,
-        balance_before: company.credit_balance, balance_after: updatedCompany.credit_balance,
-        description: `${amount} balance added to ${company.name}`, created_by: userId,
-        balance_transafered_by: userId, reference_type: 'manual',
-      }).returning('*');
-      return { transaction, company: updatedCompany, message: `Successfully added ${amount} credits to ${company.name}` };
+    uuid(data.company_id, 'company_id');
+    const requestId = uuid(data.request_id, 'request_id');
+    const result = await superAdminModel.addCredit(userId, data.company_id, {
+      amount, request_id: requestId, reason: data.description?.trim() || 'Company wallet transfer',
     });
+    return { ...result, message: 'Company wallet transfer completed' };
   }
 
   /**

@@ -9,8 +9,13 @@ import wabaModel from '../../models/waba.model';
 import phoneNumberModel from '../../models/phoneNumber.model';
 import userPlansModel from '../../models/userPlans.model';
 import chatbotTemplates from '../../services/chatbotTemplate.service';
+import { approvedChatbotTemplates } from '../../services/chatbot/whatsappTemplateNode';
 
 class chatBotController {
+    approvedWhatsAppTemplates = tryCatchAsync(async (req: AuthRequest, res: Response) => {
+        const data = await approvedChatbotTemplates((req.ownerId ?? req.userId)!, req.companyId!, req.query.phone_number_id);
+        return successResponse(req, res, 'Approved WhatsApp templates', data);
+    });
     templateCategories = tryCatchAsync(async (req: AuthRequest, res: Response) =>
         successResponse(req, res, 'Chatbot template categories', await chatbotTemplates.categories()));
 

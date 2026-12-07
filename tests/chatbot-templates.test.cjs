@@ -20,6 +20,7 @@ const catalog = load('src/app/utils/chatbotTemplates.ts', { './chatbotIndustryTe
 const catalogModel = { categories: async () => catalog.chatbotTemplateCategories(), list: async (category, search) => catalog.listChatbotTemplates(category).filter(t => !search || t.name.toLowerCase().includes(search.toLowerCase())), detail: async id => catalog.buildChatbotTemplate(id) };
 const messages = load('src/app/utils/chatbotMessage.ts');
 const featureUtils = load('src/app/utils/planFeatures.ts', errors);
+const whatsappTemplateNode = load('src/app/services/chatbot/whatsappTemplateNode.ts');
 const choices = load('src/app/services/chatbot/interactiveChoice.ts');
 const input = { name: 'My editable chatbot', customizations: { business_name: 'Acme "Business"', support_contact: 'support@example.invalid' } };
 const actor = { userId: 'member', ownerId: 'owner', companyId: 'company' };
@@ -177,7 +178,7 @@ test('all copies run every menu branch and collect answers through the current m
       const menu = bot.nodes.find(node => node.data.key === '@whatsapp/send-list-message');
       const session = { id: 'session', active: true, current_node_id: menu.id, variables: {} };
       const sessions = { update: async (_id, changes) => { Object.assign(session, changes); return session; } };
-      const execute = load('src/app/services/chatbot/engine/executeNode.ts', {
+      const execute = load('src/app/services/chatbot/engine/executeNode.ts', { '../whatsappTemplateNode': whatsappTemplateNode,
         '@surefy/console/app/models/chatSession.model': sessions, '@surefy/console/utils': { buildResponse: builder },
       }).executeNode;
       const flow = load('src/app/services/chatbot/flows/menu.flow.ts', {
@@ -276,7 +277,7 @@ test('real estate copies capture buy/rent/sell and site visits through button an
     const menu = bot.nodes.find(node => node.data.attributes.variable === 'intent');
     const session = { id: 'session', active: true, current_node_id: menu.id, variables: {} };
     const sessions = { update: async (_id, changes) => Object.assign(session, changes) };
-    const execute = load('src/app/services/chatbot/engine/executeNode.ts', {
+    const execute = load('src/app/services/chatbot/engine/executeNode.ts', { '../whatsappTemplateNode': whatsappTemplateNode,
       '@surefy/console/app/models/chatSession.model': sessions, '@surefy/console/utils': { buildResponse: builder },
     }).executeNode;
     const flow = load('src/app/services/chatbot/flows/menu.flow.ts', {

@@ -259,7 +259,7 @@ test('all seven GET paths require JWT and superadmin authorization, pass URL IDs
   const route = load('src/routes/superAdmin.route.ts', {
     '../app/http/controllers/superAdminLogs.controller': { activityFeed: () => (_req,res)=>res.end(), auditFeed: (_req,res)=>res.end(), logOptions: (_req,res)=>res.end() },
     '../app/http/controllers/superAdminLogin.controller': { issueSuperAdminLogin: (_req,res)=>res.end() },
-    '../app/http/controllers/platformWallet.controller': { balance: (_req, res) => res.end(), transactions: (_req, res) => res.end() },
+    '../app/http/controllers/platformWallet.controller': { timeline: (_req, res) => res.end(), balance: (_req, res) => res.end(), transactions: (_req, res) => res.end() },
     '../app/http/controllers/platformPricing.controller':Object.fromEntries(['get','update','allAddons','updateAddon'].map(key=>[key,(_req,res)=>res.end()])),
     '../app/http/controllers/planCatalog.controller':Object.fromEntries(['features','createFeature','createAddon','disableAddon'].map(key=>[key,(_req,res)=>res.end()])),
     express, '../app/http/controllers/superAdmin.controller': { ...controller, userActivities: (_req,res)=>res.end() },

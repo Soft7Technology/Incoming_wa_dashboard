@@ -26,6 +26,7 @@ SuperAdminRoute.post('/users/login-as', issueSuperAdminLogin);
 SuperAdminRoute.get('/users/:userId/activities', controller.userActivities);
 SuperAdminRoute.get('/users/:userId/activity', controller.userActivities);
 SuperAdminRoute.get('/wallet', wallet.balance);
+SuperAdminRoute.get('/wallet/timeline', wallet.timeline);
 SuperAdminRoute.get('/wallet/transactions', wallet.transactions);
 SuperAdminRoute.get('/billing/platform-fees', pricing.get);
 SuperAdminRoute.put('/billing/platform-fees', pricing.update);

@@ -3,8 +3,10 @@ import MessageController from '@surefy/console/http/controllers/message.controll
 import { wabaAccountUpdate } from '../app/http/middleware/wabaAccountUpdate';
 import creditTopups from '../app/http/controllers/creditTopup.controller';
 import payments from '../app/http/controllers/payment.controller';
+import { receiveWebhookTest } from '../app/http/controllers/webhookReceiver.controller';
 
 const WebhookPublicRoute = Router();
+WebhookPublicRoute.post('/events/receive/:id', receiveWebhookTest);
 
 WebhookPublicRoute.post('/razorpay/company-payments/:gatewayId', payments.paymentLinkWebhook);
 WebhookPublicRoute.post('/razorpay/credits', creditTopups.webhook);

@@ -1,5 +1,5 @@
 import { BaseModel } from '@surefy/models/base.model';
-import { companyWallet, platformFees } from '../utils/creditLedger';
+import { companyWallet, platformFees, platformWallet, platformHistory } from '../utils/creditLedger';
 import { Knex } from 'knex';
 
 class CreditTransactionModel extends BaseModel {
@@ -22,11 +22,23 @@ class CreditTransactionModel extends BaseModel {
 
   /** Platform wallet ownership is the authenticated user, regardless of company links. */
   async getPlatformTransactions(userId: string, filters: any = {}) {
-    const query = platformFees(this.query(), this.db).where('user_id', userId);
+    const query = platformHistory(this.db, userId);
     if (filters.reference_type) query.where('reference_type', filters.reference_type);
     if (filters.from) query.where('created_at', '>=', filters.from);
     if (filters.to) query.where('created_at', '<', filters.to);
     return this.paginate(query, filters);
+  }
+
+  async getPlatformTimeline(userId: string, year: number) {
+    return platformHistory(this.db, userId)
+      .where('created_at', '>=', new Date(Date.UTC(year, 0, 1)))
+      .where('created_at', '<', new Date(Date.UTC(year + 1, 0, 1)))
+      .select(this.db.raw("to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM') as month"))
+      .select(this.db.raw("SUM(CASE WHEN type = 'credit' THEN amount ELSE 0 END)::text as credits"))
+      .select(this.db.raw("SUM(CASE WHEN type = 'debit' THEN amount ELSE 0 END)::text as debits"))
+      .select(this.db.raw("SUM(CASE WHEN affects_wallet_balance = false THEN amount ELSE 0 END)::text as allocations"))
+      .select(this.db.raw("SUM(CASE WHEN type = 'debit' AND affects_wallet_balance THEN amount ELSE 0 END)::text as wallet_debits"))
+      .count('* as transactions').groupByRaw("to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM')").orderBy('month', 'desc');
   }
 
   async getPlatformFeeTotal(userId: string) {
@@ -36,7 +48,7 @@ class CreditTransactionModel extends BaseModel {
   }
 
   async getLatestPlatformTransaction(userId: string) {
-    return platformFees(this.query(), this.db).where('user_id', userId)
+    return platformHistory(this.db, userId)
       .orderBy('created_at', 'desc').orderBy('id', 'desc').first();
   }
 
@@ -168,8 +180,7 @@ class CreditTransactionModel extends BaseModel {
   }
 
   async transactionHistory(userId: string) {
-    return await platformFees(this.query(), this.db)
-      .where('user_id', userId)
+    return await platformHistory(this.db, userId)
       .orderBy('created_at', 'desc');
   }
 }

@@ -69,3 +69,45 @@ The separation build and 52 targeted tests passed. Read-only checks against the 
 `node scripts/audit-credit-ledger.cjs` produces a read-only audit and local snapshot. Adding `--repair-manual` applies only the narrowly matched type correction in a database transaction after writing a backup. The new migration applies the same correction idempotently and supports rollback. The repair script already applied this correction to the connected database; running the migration later will find no remaining matching rows.
 
 `CREDIT_LEDGER_DATABASE_TEST=true node --test tests/credit-ledger.test.cjs` checks actual PostgreSQL behavior in an isolated schema that is rolled back, including wallet separation, grant rollback, fee reporting, and reversible repair. Production API changes require deploying or restarting the rebuilt API.
+
+
+## Company allocations and monthly timeline ? 5 December 2026
+
+The user clarified that company credits must NOT reduce the superadmin wallet. This supersedes the earlier, undeployed transfer design. Platform fee receipts and company grants are separate categories.
+
+Historical and new company grants appear as debit-style reporting entries in superadmin history. These entries are projected from the original company credit records; no duplicate ledger rows or retroactive deductions are inserted. The read-only reconciliation found 53 grants totaling INR 67,941.02 across 12 companies. The observed superadmin wallet remained INR 168,616.00. Normal future platform fees may still increase that balance.
+
+POST `/v1/super-admin/companies/:companyId/credits` with a superadmin Bearer token:
+
+```json
+{"amount":"500.00","reason":"Company credit allocation","request_id":"<new UUID>"}
+```
+
+Amounts are INR. Reuse request_id, amount and reason for retries. The company balance, company credit and audit entry commit atomically. No platform funds are deducted or required. Replaying an existing grant does not credit the company again. The response contains transaction_id and balance_after (company); fresh allocations also return allocation_transaction_id, affects_wallet_balance=false and platform_balance_after.
+
+GET `/v1/super-admin/wallet/transactions?type=debit&page=1&limit=20`
+
+GET `/v1/super-admin/wallet/transactions?reference_type=superadmin_allocation&from=2026-12-01&to=2027-01-01`
+
+Company allocation rows use type=debit, reference_type=superadmin_allocation, affects_wallet_balance=false, source_transaction_id=<original company credit ID>. Amounts remain positive. Original dates and recipient companies are preserved. balance_before and balance_after are null because these are not superadmin wallet movements. Actual paired superadmin_transfer debits, if present, exclude the corresponding projected grant to avoid double reporting. No such company transfers were found in the audit.
+
+Platform fee receipts retain their existing credit reference types. platform_fee_total continues to count fees only. The balance API remains the authoritative current wallet balance; never derive it by subtracting allocation debits from fee credits.
+
+GET `/v1/super-admin/wallet/timeline?year=2026`
+
+Returns 12 UTC month buckets, newest first, with month, credits, debits, allocations, wallet_debits and transactions. debits includes reporting allocations and actual wallet debits; allocations and wallet_debits separate them. Empty months return zero. Click a month to fetch history with inclusive from and exclusive to boundaries. Do not compute month totals from a single page.
+
+Frontend display:
+- Date: created_at (original grant date for allocations).
+- Company: company_name or company_id.
+- Type: show allocation rows as "Debit ? company allocation".
+- Amount: INR amount with a minus sign for the debit tab, plus the label "No wallet deduction".
+- Balance After: display an em dash when null, never zero or the current wallet balance.
+- Description: plain-text description; source_transaction_id links to the company's credit.
+- Keep platform-fee income, allocations and current wallet balance as separate summary values.
+
+Legacy POST `/v1/admin/credits/add` uses the same grant implementation and requires request_id (or Idempotency-Key UUID). Its description becomes the reason. Online customer top-ups and platform fee charging keep their existing behavior.
+
+No historical balances or company credit entries were modified. The historical 34 snapshot discrepancies described above remain outside this change.
+
+Deployment verification: image `incoming-api:allocations-20261205` is running on the API (2/2), combined worker (1/1) and campaign worker (1/1). The authenticated public API returned balance INR 168,616.00, 53 non-balance allocations totaling INR 67,941.02, platform_fee_total INR 85,682.00 and 12 monthly buckets. TypeScript build and 37 targeted tests passed. No company grants were issued during verification. Runtime rollback snapshot and smoke script: `/root/backend-release-20261205-allocations/`. Source changes remain in the local working tree; this deployment did not push Git.

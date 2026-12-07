@@ -148,6 +148,9 @@ test('mounted superadmin wallet routes require live authorization and use authen
     req.companyId = companyId; next();
   };
   const router = loadSource('src/routes/superAdmin.route.ts', {
+    '../app/http/controllers/superAdminLogs.controller': { activityFeed: () => noop, auditFeed: noop, logOptions: noop },
+    '../app/http/controllers/superAdminLogin.controller': { issueSuperAdminLogin: noop },
+    '../app/http/controllers/superAdminUserPlan.controller': { availableForCompany: noop, available: noop, assign: noop, details: noop, changeStatus: noop },
     express, '@surefy/middleware/jwtAuth.middleware': { jwtAuthMiddleware: authenticate },
     '../app/http/controllers/platformWallet.controller': wallet,
     '../app/http/controllers/superAdmin.controller': controller,
@@ -177,4 +180,36 @@ test('mounted superadmin wallet routes require live authorization and use authen
     assert.equal(calls.length, before);
     assert.ok(calls.every(call => call.id === platformId));
   } finally { await new Promise(resolve => server.close(resolve)); }
+});
+
+
+test('monthly timeline includes empty months and enforces authenticated wallet scope', async () => {
+  let captured;
+  const credit = service({ getPlatformTimeline: async (id, year) => {
+    captured = { id, year };
+    return [{ month: '2026-12', credits: '1000.00', debits: '250.00', transactions: '3' }];
+  } });
+  const result = await credit.getPlatformTimeline(platformId, { year: '2026' });
+  assert.equal(captured.id, platformId);
+  assert.equal(captured.year, 2026);
+  assert.equal(result.months.length, 12);
+  assert.equal(result.months[0].debits, '250.00');
+  assert.equal(result.months[1].transactions, 0);
+  assert.equal(result.months[11].month, '2026-01');
+  await assert.rejects(credit.getPlatformTimeline(platformId, { year: 'bad' }));
+  await assert.rejects(credit.getPlatformTimeline(platformId, { year: '2026', user_id: adminId }));
+});
+
+test('allocation history is a read-only projection with explicit non-balance semantics', () => {
+  const db = require('knex')({ client: 'pg' });
+  const { sql, bindings } = ledger.platformHistory(db, platformId).toSQL();
+  assert.match(sql, /union all/i);
+  assert.match(sql, /false as affects_wallet_balance/i);
+  assert.match(sql, /NULL::numeric as balance_after/i);
+  assert.match(sql, /superadmin_allocation/);
+  assert.match(sql, /"g"\."user_id" is null/);
+  assert.match(sql, /not exists/);
+  assert.ok(bindings.includes(platformId));
+  assert.ok(bindings.includes('manual') && bindings.includes('superadmin_manual'));
+  assert.doesNotMatch(sql, /\b(update|insert|delete)\b/i);
 });

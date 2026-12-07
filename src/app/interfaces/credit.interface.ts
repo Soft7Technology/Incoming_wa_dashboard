@@ -14,6 +14,7 @@ export interface CreditTransaction {
 }
 
 export interface AddCreditDto {
+  request_id?: string;
   company_id: string;
   company_name:string,
   amount: number;

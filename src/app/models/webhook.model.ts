@@ -9,9 +9,13 @@ class WebhookModel extends BaseModel {
     return this.query().where({ company_id: companyId, deleted_at: null });
   }
 
-  async findActiveWebhooks(companyId: string, eventType: string) {
+  async findActiveWebhooks(companyId: string, eventType: string, userId?: string) {
     return this.query()
       .where({ company_id: companyId, status: 'active', deleted_at: null })
+      .where(builder => {
+        builder.whereNull('user_id');
+        if (userId) builder.orWhere('user_id', userId);
+      })
       .whereRaw('events @> ?', [JSON.stringify([eventType])]);
   }
 

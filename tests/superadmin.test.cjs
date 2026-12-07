@@ -109,7 +109,8 @@ test('status and profile updates cannot change role, password or wallet balance'
   assert.throws(() => s.updateUser(id, id, id, { role: 'superadmin', reason: 'bad' }), /Unsupported/);
   assert.throws(() => s.companyStatus(id, id, { status: 'unknown', reason: 'bad' }), /status/);
 });
-function modelHarness({ auditFails = false } = {}) {
+function modelHarness({ auditFails = false, openingWallet = '100.00' } = {}) {
+  let wallet = openingWallet;
   let balance = '10.00',
     entries = [],
     audits = [];
@@ -125,13 +126,14 @@ function modelHarness({ auditFails = false } = {}) {
       whereNull() {
         return q;
       },
+      whereRaw() { return q; },
       forUpdate() {
         return q;
       },
       first: async () =>
         table === 'companies'
           ? { id, credit_balance: balance }
-          : entries.find((e) => e.reference_id === where.reference_id),
+          : table === 'users' ? { id: 'actor', credit_balance: wallet } : entries.find((e) => e.reference_id === where.reference_id && e.reference_type === where.reference_type),
       update(data) {
         operation = 'update';
         values = data;
@@ -143,6 +145,11 @@ function modelHarness({ auditFails = false } = {}) {
         return q;
       },
       returning: async () => {
+        if (table === 'users') {
+          if (Number(wallet) < Number(values.credit_balance.amount)) return [];
+          wallet = (Number(wallet) - Number(values.credit_balance.amount)).toFixed(2);
+          return [{credit_balance: wallet}];
+        }
         if (table === 'companies') {
           balance = (Number(balance) + Number(values.credit_balance.amount)).toFixed(2);
           return [{ credit_balance: balance }];
@@ -166,11 +173,11 @@ function modelHarness({ auditFails = false } = {}) {
   builder.fn = { now: () => new Date() };
   builder.raw = (sql, args) => ({ amount: args[0] });
   builder.transaction = async (fn) => {
-    const old = [balance, entries.slice(), audits.slice()];
+    const old = [balance, entries.slice(), audits.slice(), wallet];
     try {
       return await fn(builder);
     } catch (e) {
-      [balance, entries, audits] = old;
+      [balance, entries, audits, wallet] = old;
       throw e;
     }
   };
@@ -185,7 +192,7 @@ function modelHarness({ auditFails = false } = {}) {
     '@surefy/exceptions/HTTP404Error': HttpError,
     './subscription.model': {},
   }).default;
-  return { model, state: () => ({ balance, entries, audits }) };
+  return { model, state: () => ({ balance, entries, audits, wallet }) };
 }
 test('credit retries reuse the ledger entry and conflicting retries fail', async () => {
   const h = modelHarness();
@@ -195,6 +202,9 @@ test('credit retries reuse the ledger entry and conflicting retries fail', async
   const retry = await h.model.addCredit('actor', id, input);
   assert.equal(retry.replayed, true);
   assert.equal(h.state().entries.length, 1);
+  assert.equal(h.state().wallet, '100.00');
+  assert.equal(h.state().entries[0].type, 'credit');
+  assert.equal(first.affects_wallet_balance, false);
   assert.equal(h.state().audits.length, 1);
   await assert.rejects(h.model.addCredit('actor', id, { ...input, amount: '6.00' }), /different/);
   assert.equal(h.state().balance, '15.00');
@@ -207,6 +217,7 @@ test('audit failure rolls back both company balance and credit ledger', async ()
   );
   assert.equal(h.state().balance, '10.00');
   assert.equal(h.state().entries.length, 0);
+  assert.equal(h.state().wallet, '100.00');
 });
 
 function jwtHarness(user, company) {
@@ -545,4 +556,12 @@ test('company message and campaign list/count queries share scope, deletion and 
     assert.equal(noRecords.items.length, 0);
     assert.equal(noRecords.pagination.total, 0);
   }
+});
+
+test('company grants do not require or reduce platform funds', async () => {
+  const h = modelHarness({ openingWallet: '1.00' });
+  await h.model.addCredit('actor', id, { amount: '5.00', reason: 'Top up', request_id: id });
+  assert.equal(h.state().balance, '15.00');
+  assert.equal(h.state().wallet, '1.00');
+  assert.equal(h.state().entries.length, 1);
 });

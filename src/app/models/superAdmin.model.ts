@@ -448,6 +448,9 @@ class SuperAdminModel extends BaseModel {
         }
         return { transaction_id: previous.id, balance_after: previous.balance_after, replayed: true };
       }
+      const wallet = await trx('users').where({ id: actor, role: 'superadmin', status: 'active' })
+        .whereNull('deleted_at').forUpdate().first();
+      if (!wallet) throw new HTTP400Error({ message: 'Active superadmin wallet required' });
       const [updated] = await trx('companies')
         .where({ id: companyId })
         .update({ credit_balance: trx.raw('credit_balance + ?::numeric', [input.amount]), updated_at: trx.fn.now() })
@@ -455,6 +458,7 @@ class SuperAdminModel extends BaseModel {
       const [entry] = await trx('credit_transactions')
         .insert({
           company_id: companyId,
+          company_name: company.name,
           type: 'credit',
           amount: input.amount,
           balance_before: company.credit_balance,
@@ -469,7 +473,8 @@ class SuperAdminModel extends BaseModel {
         amount: input.amount,
         request_id: input.request_id,
       });
-      return { transaction_id: entry.id, balance_after: updated.credit_balance, replayed: false };
+      return { transaction_id: entry.id, allocation_transaction_id: entry.id, affects_wallet_balance: false,
+        platform_balance_after: wallet.credit_balance, balance_after: updated.credit_balance, replayed: false };
     });
   }
 }

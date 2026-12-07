@@ -41,6 +41,15 @@ export function buildInteractiveHeader(header: any): any | undefined {
 }
 
 export function validateChatbotMessage(data: any): void {
+  if (['whatsApp-template', '@whatsapp/send-template-message'].includes(data?.key)) {
+    if (typeof data.attributes?.template_id !== 'string' ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(data.attributes.template_id))
+      throw new Error('Select an approved template_id');
+    const variables = data.attributes.variables ?? {};
+    if (!variables || typeof variables !== 'object' || Array.isArray(variables) ||
+      Object.values(variables).some(value => !['string', 'number', 'boolean'].includes(typeof value)))
+      throw new Error('Template variables must map field keys to text, numbers or booleans');
+  }
   const message = data?.attributes?.message;
   if (data?.key === '@whatsapp/send-media-message') {
     buildChatbotMediaMessage(message);

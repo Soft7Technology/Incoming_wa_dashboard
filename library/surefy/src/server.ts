@@ -79,6 +79,10 @@ const createBaseApp = (routes: RouteConfig[] = [], lifecycle: {
   app.use(compression());
   app.use(express.json({
     limit: '10mb', verify: (req, _res, buffer) => {
+      if (/^\/v1\/webhooks\/events\/receive\//.test(req.url || '')) {
+        if (buffer.length > 1024 * 1024) throw new CustomError('Webhook test exceeds 1 MB', 413);
+        (req as express.Request & { rawBody?: Buffer }).rawBody = Buffer.from(buffer);
+      }
       // Signature validation must use the exact bytes received, before JSON parsing.
       const creditWebhook = /^\/v1\/webhooks\/razorpay\/credits\/?$/.test(req.url?.split('?')[0] || '');
       const companyPaymentWebhook = /^\/v1\/webhooks\/razorpay\/company-payments\/[^/]+\/?$/.test(req.url?.split('?')[0] || '');

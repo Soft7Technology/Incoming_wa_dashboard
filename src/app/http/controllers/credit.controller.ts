@@ -56,6 +56,8 @@ class CreditController {
     const result = await CreditService.addCredit(req.userId!,{
       company_id,
       company_name,
+      request_id: req.body.request_id || req.get('Idempotency-Key'),
+      description: req.body.description,
       amount,
       created_by: req.userId!,
       user_role: req.userRole,

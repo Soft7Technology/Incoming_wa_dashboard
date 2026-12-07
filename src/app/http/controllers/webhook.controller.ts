@@ -1,85 +1,19 @@
-import { Request, Response } from 'express';
+import { Response } from 'express';
 import { successResponse, tryCatchAsync } from '@surefy/utils/Controller';
-import { HttpStatusCode } from '@surefy/utils/HttpStatusCode';
-import WebhookService from '@surefy/console/services/webhook.service';
 import { AuthRequest } from '@surefy/middleware/auth.middleware';
-import HTTP400Error from '@surefy/exceptions/HTTP400Error';
-
+import service, { USER_WEBHOOK_EVENTS } from '../../services/userWebhook.service';
+const scope = (req: AuthRequest) => ({ userId: req.userId!, companyId: req.companyId! });
 class WebhookController {
-  /**
-   * POST /v1/webhooks
-   * Create webhook
-   */
-  createWebhook = tryCatchAsync(async (req: AuthRequest, res: Response) => {
-    const { url, secret, events, headers, max_retries, timeout_ms } = req.body;
-
-    if (!url || !events || !Array.isArray(events) || events.length === 0) {
-      throw new HTTP400Error({ message: 'URL and events are required' });
-    }
-
-    const webhook = await WebhookService.createWebhook({
-      company_id: req.companyId!,
-      url,
-      secret,
-      events,
-      headers,
-      max_retries,
-      timeout_ms,
-    });
-
-    return successResponse(req, res, 'Webhook created successfully', webhook, HttpStatusCode.CREATED);
-  });
-
-  /**
-   * GET /v1/webhooks
-   * Get all webhooks for company
-   */
-  getWebhooks = tryCatchAsync(async (req: AuthRequest, res: Response) => {
-    const webhooks = await WebhookService.getWebhooks(req.companyId!);
-    return successResponse(req, res, 'Webhooks retrieved successfully', webhooks);
-  });
-
-  /**
-   * PUT /v1/webhooks/:id
-   * Update webhook
-   */
-  updateWebhook = tryCatchAsync(async (req: Request, res: Response) => {
-    const { id } = req.params;
-    const webhook = await WebhookService.updateWebhook(id, req.body);
-    return successResponse(req, res, 'Webhook updated successfully', webhook);
-  });
-
-  /**
-   * DELETE /v1/webhooks/:id
-   * Delete webhook
-   */
-  deleteWebhook = tryCatchAsync(async (req: Request, res: Response) => {
-    const { id } = req.params;
-    await WebhookService.deleteWebhook(id);
-    return successResponse(req, res, 'Webhook deleted successfully');
-  });
-
-  /**
-   * GET /v1/webhooks/:id/logs
-   * Get webhook logs
-   */
-  getWebhookLogs = tryCatchAsync(async (req: Request, res: Response) => {
-    const { id } = req.params;
-    const { limit } = req.query;
-
-    const logs = await WebhookService.getWebhookLogs(id, limit ? parseInt(limit as string) : 100);
-    return successResponse(req, res, 'Webhook logs retrieved successfully', logs);
-  });
-
-  /**
-   * POST /v1/webhooks/logs/:logId/retry
-   * Retry failed webhook
-   */
-  retryWebhook = tryCatchAsync(async (req: Request, res: Response) => {
-    const { logId } = req.params;
-    await WebhookService.retryWebhook(logId);
-    return successResponse(req, res, 'Webhook retry initiated');
-  });
+  test = tryCatchAsync(async (req: AuthRequest, res: Response) => successResponse(req, res, 'Test completed; inspect attempts for delivery result', await service.test(scope(req), req.params.id, req.body)));
+  receipts = tryCatchAsync(async (req: AuthRequest, res: Response) => successResponse(req, res, 'Test receiver records', await service.receipts(scope(req), req.params.id)));
+  attempts = tryCatchAsync(async (req: AuthRequest, res: Response) => successResponse(req, res, 'HTTP attempts', await service.attempts(scope(req), req.params.id, req.query)));
+  stats = tryCatchAsync(async (req: AuthRequest, res: Response) => successResponse(req, res, 'Webhook request counts', await service.stats(scope(req), req.params.id, req.query)));
+  events = tryCatchAsync(async (req: AuthRequest, res: Response) => successResponse(req, res, 'Supported webhook events', USER_WEBHOOK_EVENTS));
+  createWebhook = tryCatchAsync(async (req: AuthRequest, res: Response) => successResponse(req, res, 'Webhook registered; save the secret now', await service.create(scope(req), req.body), 201));
+  getWebhooks = tryCatchAsync(async (req: AuthRequest, res: Response) => successResponse(req, res, 'User webhooks', await service.list(scope(req))));
+  updateWebhook = tryCatchAsync(async (req: AuthRequest, res: Response) => successResponse(req, res, 'Webhook updated', await service.update(scope(req), req.params.id, req.body)));
+  deleteWebhook = tryCatchAsync(async (req: AuthRequest, res: Response) => { await service.remove(scope(req), req.params.id); return successResponse(req, res, 'Webhook deleted'); });
+  getWebhookLogs = tryCatchAsync(async (req: AuthRequest, res: Response) => successResponse(req, res, 'Webhook deliveries', await service.logs(scope(req), req.params.id, req.query.limit)));
+  retryWebhook = tryCatchAsync(async (req: AuthRequest, res: Response) => { await service.retry(scope(req), req.params.logId); return successResponse(req, res, 'Delivery retry completed'); });
 }
-
 export default new WebhookController();

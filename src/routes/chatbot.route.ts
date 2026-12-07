@@ -3,6 +3,7 @@ import chatBotController from '../app/http/controllers/chatbot.controller';
 import { checkPlanLimit } from '@surefy/middleware/plan.middleware';
 
 const chatBotRoute = Router();
+chatBotRoute.get('/whatsapp-templates', chatBotController.approvedWhatsAppTemplates);
 
 chatBotRoute.use('/templates', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
 
