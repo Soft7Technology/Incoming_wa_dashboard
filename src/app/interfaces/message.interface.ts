@@ -193,6 +193,7 @@ export interface MessageStatusUpdate {
   error?: {
     code: string;
     message: string;
+    error_data?: { details?: string };
   };
 }
 

@@ -19,6 +19,14 @@ class ContactTagModel extends BaseModel {
       .first();
   }
 
+  async findForCampaign(userId: string, companyId: string, ids: string[], names: string[]) {
+    return this.query().where({ user_id: userId, company_id: companyId }).whereNull('deleted_at')
+      .where(builder => {
+        if (ids.length) builder.whereIn('id', ids);
+        if (names.length) builder.orWhereRaw('LOWER(TRIM(name)) = ANY(?)', [names]);
+      });
+  }
+
   async incrementContactCount(tagId: string, amount: number = 1) {
     return this.query()
       .where({ id: tagId })

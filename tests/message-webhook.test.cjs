@@ -19,7 +19,7 @@ function load(file, deps = {}) {
 }
 
 function incomingFixture({ race = false, existing = false, failure } = {}) {
-  const rows = [], downloads = [], preferences = [], events = [], bots = [], inserts = [];
+  const rows = [], downloads = [], preferences = [], events = [], bots = [], inserts = [], hooks = [];
   const business = { id: 'business', phone_number_id: 'meta-business', user_id: 'owner', company_id: 'company' };
   const service = load('src/app/services/message.service.ts', {
     '../utils/importPhone': phone,
@@ -38,6 +38,7 @@ function incomingFixture({ race = false, existing = false, failure } = {}) {
     '../utils': { downloadMedia: async id => { downloads.push(id); return { firebaseUrl: 'https://media.example.test/image.jpg' }; } },
     './contactOptOut.service': { incoming: async (...args) => { preferences.push(args); return false; } },
     './socket-bridge': { publishSocketEvent: async (...args) => events.push(args) },
+    '@surefy/console/services/webhook.service': { triggerWebhook: async (...args) => hooks.push(args) },
   });
   const controller = load('src/app/http/controllers/message.controller.ts', {
     '@surefy/utils/Controller': { tryCatchAsync: fn => fn },
@@ -47,7 +48,7 @@ function incomingFixture({ race = false, existing = false, failure } = {}) {
   });
   const raw = { id: 'wamid.incoming', from: '6581234567', type: 'image', image: { id: 'media-image' } };
   const input = { phone_number_id: 'meta-business', message_id: raw.id, from: raw.from, type: raw.type, content: raw };
-  return { service, controller, rows, downloads, preferences, events, bots, inserts, raw, input };
+  return { service, controller, rows, downloads, preferences, events, bots, inserts, hooks, raw, input };
 }
 
 test('repeated media webhooks acknowledge 200 without a second download, row, notification or chatbot response', async () => {
@@ -60,7 +61,7 @@ test('repeated media webhooks acknowledge 200 without a second download, row, no
   await h.controller.handleWebhook(req, res);
   await h.controller.handleWebhook(req, res);
   assert.deepEqual(responses, [200, 200]);
-  for (const values of [h.downloads, h.rows, h.preferences, h.events, h.bots, h.inserts]) assert.equal(values.length, 1);
+  for (const values of [h.downloads, h.rows, h.preferences, h.events, h.bots, h.inserts, h.hooks]) assert.equal(values.length, 1);
 });
 
 test('concurrent inbound deliveries run side effects once even when both prechecks miss', async () => {
@@ -68,7 +69,7 @@ test('concurrent inbound deliveries run side effects once even when both prechec
   const results = await Promise.all([h.service.saveIncomingMessage(h.input), h.service.saveIncomingMessage(h.input)]);
   assert.equal(results.filter(Boolean).length, 1);
   assert.equal(h.inserts.length, 2);
-  for (const values of [h.rows, h.preferences, h.events]) assert.equal(values.length, 1);
+  for (const values of [h.rows, h.preferences, h.events, h.hooks]) assert.equal(values.length, 1);
 });
 
 test('an existing WAMID is skipped before media work and unrelated persistence failures still propagate', async () => {
@@ -183,6 +184,22 @@ test('duplicate or stale status writes do not resend client hooks and invalid st
   assert.equal(updates.length, 1);
   assert.equal(reminders.length, 1);
   assert.equal(hooks.length, 0);
+});
+
+test('failed delivery receipts preserve provider details for campaign failure guidance', async () => {
+  const updates = [];
+  const service = load('src/app/services/message.service.ts', {
+    './reminderDelivery.service': { recordReminderDelivery: async () => {} },
+    '@surefy/console/models/message.model': { updateStatus: async (...args) => { updates.push(args); return []; } },
+  });
+  for (const error of [
+    { code: '132000', message: 'Parameter mismatch', error_data: { details: 'Body expects 2 parameters, received 1' } },
+    { code: '131026', message: 'Unable to deliver' },
+  ]) {
+    await service.handleStatusUpdate({ wamid: 'wamid.failed', status: 'failed', timestamp: 1791785263, error });
+    assert.equal(updates.at(-1)[2].error_message, error.error_data?.details || error.message);
+    assert.equal(updates.at(-1)[2].error_code, error.code);
+  }
 });
 
 test('status model uses atomic transition guards, Meta timestamps and never allows read to regress', async () => {

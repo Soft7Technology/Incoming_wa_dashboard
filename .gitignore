@@ -72,3 +72,4 @@ backups/
 !/tests/company-suspension-access.test.cjs
 !/tests/rsvp-contact-attribute-migration.test.cjs
 !/tests/user-webhooks.test.cjs
+!/tests/campaign-failures.test.cjs

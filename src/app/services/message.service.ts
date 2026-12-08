@@ -618,7 +618,7 @@ class MessageService {
     const [messages] = await Promise.all([
       MessageModel.updateStatus(statusUpdate.wamid, statusUpdate.status, {
         event_at: new Date(timestamp * 1000),
-        error_message: statusUpdate.error?.message,
+        error_message: statusUpdate.error?.error_data?.details || statusUpdate.error?.message,
         error_code: statusUpdate.error?.code,
       }),
       recordReminderDelivery(statusUpdate),

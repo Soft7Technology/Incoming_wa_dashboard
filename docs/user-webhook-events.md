@@ -1,9 +1,7 @@
 # User webhook events API and frontend
-
 Base: `https://api.simpleflow.in/v1/admin/webhooks`. All management calls require the normal dashboard `Authorization: Bearer <token>`. Ownership is the authenticated `user_id` and company; do not send or trust a user_id from the browser. Only events belonging to that user are forwarded. Team members do not automatically inherit the owner's webhook registrations.
 
 ## Register
-
 `POST /v1/admin/webhooks`
 
 ```json
@@ -81,7 +79,6 @@ This is the envelope's `data` field. Failed statuses may also contain `error`. S
 Headers: `Content-Type: application/json`, `X-Webhook-Event`, `X-Webhook-Delivery` (log UUID), `X-Webhook-Signature` (hex HMAC-SHA256 of the raw JSON body using your signing secret). Verify before processing, using constant-time comparison of equal-length buffers. Return any 2xx promptly. Deduplicate by envelope `id`; retries reuse the saved event and delivery ID. Store and process asynchronously at the receiver. Do not assume arrival ordering.
 
 ## Frontend: Webhook Events page
-
 Show a table with endpoint URL, selected events, active/inactive status, last success/failure and actions: Edit, Pause/Resume, Delivery Logs, Delete. Fetch `/events` for the selection labels. Add Webhook opens a form for HTTPS URL, event checkboxes and optional retry/timeout settings. Never let users choose another user_id. After creation show a copyable signing secret once; do not store it in analytics or browser local storage.
 
 The delivery drawer shows event type, time, pending/success/failed status, recorded attempt count, HTTP response code, duration and formatted payload. Provide Copy Payload and Retry for failed deliveries only. Render response/error text as plain text. A retry can resend an event previously processed by a receiver whose acknowledgment was lost.

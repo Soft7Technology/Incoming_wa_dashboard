@@ -1,5 +1,7 @@
 # Campaign parameter mapping
 
+For tag selection, Contact Name placeholder handling, failure guidance and stats UI changes, see [campaign frontend integration](campaign-frontend-integration.md).
+
 ## Direct recipients and drafts
 
 Campaign create and recipient preview no longer impose a 150-entry limit on `contact_filters.contactNumber`. Every entry must still be a phone number string or exact positive integer. Non-empty array validation, contact-list ownership checks, opt-outs, subscription limits, and HTTP request-body limits still apply.

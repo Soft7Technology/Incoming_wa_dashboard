@@ -1,6 +1,13 @@
 import { Knex } from 'knex';
 import { BaseModel } from '@surefy/models/base.model';
 
+// Use the same mutually exclusive status for totals, filters and recipient rows.
+const effectiveStatusSql = `CASE
+  WHEN cm.status::text = 'skipped' THEN 'skipped'
+  WHEN cm.status::text = 'failed' OR m.status::text = 'failed' THEN 'failed'
+  WHEN m.status::text IN ('sent', 'delivered', 'read') THEN m.status::text
+  ELSE cm.status::text END`;
+
 class CampaignMessageModel extends BaseModel {
   constructor() {
     super('campaign_messages');
@@ -210,35 +217,31 @@ class CampaignMessageModel extends BaseModel {
         query.where('cm.status', 'failed').orWhere('m.status', 'failed');
       })
       .select(
-        this.db.raw(`COALESCE(m.error_message, cm.error_message, m.error_code::text, cm.error_code::text) AS error_message`),
+        this.db.raw(`COALESCE(m.error_message, cm.error_message) AS error_message`),
+        this.db.raw(`COALESCE(m.error_code::text, cm.error_code::text) AS error_code`),
         this.db.raw(`COUNT(*) AS total`)
       )
       .groupBy(
-        this.db.raw(`COALESCE(m.error_message, cm.error_message, m.error_code::text, cm.error_code::text)`)
+        this.db.raw(`COALESCE(m.error_message, cm.error_message)`),
+        this.db.raw(`COALESCE(m.error_code::text, cm.error_code::text)`)
       )
       .orderBy('total', 'desc')
   }
 
 
   async getCampaignStats(campaignId: string) {
-    return this.query()
+    const stats = await this.query()
       .from('campaign_messages as cm')
       .leftJoin('messages as m', 'm.id', 'cm.message_id')
       .where('cm.campaign_id', campaignId)
       .select(
-        this.db.raw(`COUNT(*) FILTER (WHERE m.status = 'sent')     AS sent_count`),
-        this.db.raw(`COUNT(*) FILTER (WHERE cm.status = 'pending')  AS pending_count`),
-        this.db.raw(`COUNT(*) FILTER (WHERE cm.status = 'skipped') AS skipped_count`),
-        this.db.raw(`COUNT(*) FILTER (WHERE m.status = 'delivered') AS delivered_count`),
-        this.db.raw(`COUNT(*) FILTER (WHERE m.status = 'read')    AS read_count`),
-        this.db.raw(`
-           COUNT(*) FILTER(
-             WHERE cm.status <> 'skipped' AND (cm.status = 'failed' OR m.status = 'failed')
-           ) AS failed_count
-          `),
+        this.db.raw('COUNT(*) AS total_count'),
+        ...['sent', 'pending', 'skipped', 'delivered', 'read', 'failed'].map(status =>
+          this.db.raw(`COUNT(*) FILTER (WHERE (${effectiveStatusSql}) = ?) AS ??`, [status, `${status}_count`])),
         this.db.raw(`ROUND(COALESCE(SUM(m.cost), 0),1) AS total_cost`),
       )
       .first();
+    return Object.fromEntries(Object.entries(stats || {}).map(([key, value]) => [key, Number(value || 0)]));
   }
 
 
@@ -324,17 +327,6 @@ class CampaignMessageModel extends BaseModel {
     pageSize: number = 10
   ) {
     const offset = (page - 1) * pageSize;
-
-    const effectiveStatusSql = `
-    CASE
-      WHEN cm.status::text = 'skipped' THEN 'skipped'
-      WHEN cm.status::text = 'failed' OR m.status::text = 'failed'
-        THEN 'failed'
-      WHEN m.status IS NOT NULL
-        THEN m.status::text
-      ELSE cm.status::text
-    END
-  `;
 
     const baseQuery = this.query()
       .from('campaign_messages as cm')

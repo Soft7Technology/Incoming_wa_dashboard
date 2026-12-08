@@ -1,4 +1,7 @@
 import contactOptOut from './contactOptOut.service';
+import { validate as isUUID } from 'uuid';
+import { campaignContactName } from '../utils/campaignContactName';
+import { campaignFailure } from '../utils/campaignFailure';
 import { createOptionalCampaignPhoneResolver, campaignRecipientNumber, validateCampaignPhoneInputs } from '../utils/campaignPhone';
 import planUsageService from './planUsage.service';
 import { campaignPhoneIdentity, uniqueCampaignRecipients } from '../utils/campaignRecipients';
@@ -118,29 +121,29 @@ class CampaignService {
     }
 
     // ── Resolve tag names → tag IDs ──────────────────────────────────────
-    // Frontend sends contact_filters.tags as an array of tag NAMES.
-    // The contact filter query expects tag_ids (UUIDs). Resolve here.
+    // Resolve names and legacy UUIDs in `tags` to the IDs used by contact filtering.
     const filters = { exclude_invalid: false, ...(data.contact_filters || {}), contactNumber: data.contact_filters?.contactNumber?.map(String) };
 
-    if (filters.tags && filters.tags.length > 0 && (!filters.tag_ids || filters.tag_ids.length === 0)) {
-      const resolvedTagIds: string[] = [];
-      for (const tagName of filters.tags) {
-        const tag = await ContactTagModel.findByName(userId, tagName);
-        if (tag) {
-          resolvedTagIds.push(tag.id);
-        } else {
-          console.warn(`[Campaign] Tag name "${tagName}" not found for user ${userId}, skipping.`);
-        }
+    for (const key of ['tags', 'tag_ids'] as const) {
+      const values = filters[key];
+      if (values !== undefined && (!Array.isArray(values) || values.some(value =>
+        typeof value !== 'string' || !value.trim() || (key === 'tag_ids' && !isUUID(value.trim()))))) {
+        throw new HTTP400Error({ message: `contact_filters.${key} must be an array of ${key === 'tag_ids' ? 'tag UUIDs' : 'tag names or UUIDs'}` });
       }
-      if (resolvedTagIds.length > 0) {
-        filters.tag_ids = resolvedTagIds;
-      } else {
+    }
+    const selectedTags = [...(filters.tag_ids || []), ...(filters.tags || [])].map(value => value.trim());
+    if (selectedTags.length) {
+      const ids = [...new Set(selectedTags.filter(isUUID).map(value => value.toLowerCase()))];
+      const names = [...new Set(selectedTags.filter(value => !isUUID(value)).map(value => value.toLowerCase()))];
+      const tags = await ContactTagModel.findForCampaign(userId, companyId, ids, names);
+      if (ids.some(id => !tags.some(tag => tag.id === id)) ||
+          names.some(name => !tags.some(tag => tag.name.trim().toLowerCase() === name))) {
         throw new HTTP400Error({
-          message: 'Campaign cannot be created: none of the selected contact tags exist in your account. Select existing tags and try again.',
-          details: { code: 'CAMPAIGN_CONTACT_TAGS_NOT_FOUND' },
+          message: 'Campaign cannot be created: some selected contact tags are unavailable in your account. Select existing tags and try again.',
+          details: { code: 'CAMPAIGN_CONTACT_TAGS_NOT_FOUND', field: 'contact_filters.tag_ids' },
         });
       }
-      console.log(`[Campaign] Resolved tag names ${JSON.stringify(filters.tags)} → IDs ${JSON.stringify(resolvedTagIds)}`);
+      filters.tag_ids = [...new Set(tags.map(tag => tag.id))];
     }
 
     // ── Auto-create external contact numbers ─────────────────────────────
@@ -204,7 +207,7 @@ class CampaignService {
           phone_number_id:phoneNumberId.id,
           phone_number: "+" + num,
           country_code: normalizedPhones.get(num),
-          name: num, // Fallback to phone number as name
+          name: null, // The recipient's name is unknown; let the configured variable fallback apply.
           is_valid: true,
           attributes: {},
         }));
@@ -241,7 +244,7 @@ class CampaignService {
         total_recipients: contactList.length,
         contacts: contactList.map(contact => ({
           id: contact.id,
-          name: contact.name,
+          name: campaignContactName(contact) ?? null,
           phone_number: contact.phone_number,
           country_code: contact.country_code,
           recipient_number: campaignRecipientNumber(contact.phone_number, contact.country_code),
@@ -397,6 +400,9 @@ class CampaignService {
     const fieldValue = (field: string): { found: boolean; value?: unknown } => {
       const aliases: Record<string, string> = { fullName: 'name', vb_phoneno: 'phone_number' };
       const path = field.startsWith('contact.') ? field.slice('contact.'.length) : field;
+      if (['name', 'fullName', 'contactName', 'contact_name', 'Contact Name'].includes(path)) {
+        return { found: true, value: campaignContactName(contact) };
+      }
       for (const key of ['custom_fields', 'attributes']) {
         const prefix = `${key}.`;
         if (path.startsWith(prefix)) {
@@ -837,6 +843,8 @@ class CampaignService {
 
     const stats = await CampaignMessageModel.getCampaignStats(campaignId);
     const pendingCount = Number(stats.pending_count || 0);
+    const totalCount = Number(stats.total_count || 0);
+    const processedCount = Math.max(0, totalCount - pendingCount);
     const deferredCount = await CampaignMessageModel.getDeferredCount(campaignId);
     const [nextRetryAt, senderCooldownMs] = await Promise.all([
       deferredCount > 0 ? CampaignMessageModel.getNextRetryAt(campaignId) : Promise.resolve(null),
@@ -846,7 +854,8 @@ class CampaignService {
     return {
       campaign_id: campaignId,
       status: campaign.status,
-      progress_percentage: jobProgress?.progress || 0,
+      progress_percentage: totalCount ? Math.round(processedCount / totalCount * 10000) / 100 : 0,
+      processed_count: processedCount,
       job_state: jobProgress?.state || null,
       job_queued_at: jobProgress?.queued_at || null,
       job_first_processed_at: jobProgress?.first_processed_at || null,
@@ -858,6 +867,7 @@ class CampaignService {
       delivered_count: Number(stats.delivered_count || 0),
       read_count: Number(stats.read_count || 0),
       failed_count: Number(stats.failed_count || 0),
+      skipped_count: Number(stats.skipped_count || 0),
       invalid_numbers_count: campaign.invalid_numbers_count || 0,
       pending_count: pendingCount,
       pending_ready_count: Math.max(0, pendingCount - deferredCount),
@@ -878,7 +888,9 @@ class CampaignService {
     }
 
     const messagesInfo = await CampaignMessageModel.getCampaignMessageStatus(campaignId, status,page,pageSize);
-    return messagesInfo;
+    return { ...messagesInfo, data: messagesInfo.data.map((message: any) => ({
+      ...message, failure: campaignFailure(message.status, message.errorCode, message.errorMessage),
+    })) };
   }
 
   /**
@@ -903,7 +915,8 @@ class CampaignService {
       throw new HTTP404Error({ message: 'Campaign not found' });
     }
     const failureStats = await CampaignMessageModel.failureMessageStats(campaignId)
-    return failureStats
+    return failureStats.map((row: any) => ({ ...row, total: Number(row.total),
+      failure: campaignFailure('failed', row.error_code, row.error_message) }));
   }
 
   async failureMessageInfo(campaignId:string,error:any,page?:number,pageSize?:number){
@@ -925,7 +938,12 @@ class CampaignService {
       throw new HTTP404Error({ message: 'Campaign not found' });
     }
 
-    const stats = await CampaignMessageModel.getCampaignStats(campaignId);
+    const [stats, failures] = await Promise.all([
+      CampaignMessageModel.getCampaignStats(campaignId),
+      this.failureMessageStats(campaignId),
+    ]);
+    const totalCount = Number(stats.total_count || 0);
+    const processedCount = Math.max(0, totalCount - Number(stats.pending_count || 0));
 
     return {
       campaign_id: campaignId,
@@ -937,6 +955,11 @@ class CampaignService {
       delivered_count: stats.delivered_count,
       read_count: stats.read_count,
       failed_count: stats.failed_count,
+      pending_count: stats.pending_count,
+      skipped_count: stats.skipped_count,
+      processed_count: processedCount,
+      progress_percentage: totalCount ? Math.round(processedCount / totalCount * 10000) / 100 : 0,
+      failure_breakdown: failures,
       invalid_numbers_count: campaign.invalid_numbers_count,
       total_cost: stats.total_cost,
       scheduled_at: campaign.scheduled_at,

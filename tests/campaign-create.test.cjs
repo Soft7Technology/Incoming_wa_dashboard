@@ -16,10 +16,17 @@ const campaignDocument = {};
 vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/app/utils/campaignDocument.ts','utf8'),{
  compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020,esModuleInterop:true},
 }).outputText,{exports:campaignDocument,URL,require:()=>HttpError});
-function fixture({contacts=[], saved=contacts, excluded=[], wrongSender=false, tag=null, availableLists, components=[]}={}) {
+const campaignContactName = {};
+vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/app/utils/campaignContactName.ts','utf8'),{
+ compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020,esModuleInterop:true},
+}).outputText,{exports:campaignContactName,require:()=>customFields});
+function fixture({contacts=[], saved=contacts, excluded=[], wrongSender=false, tags=[], availableLists, components=[], campaignModel={}, messageModel={}}={}) {
   const writes=[], reads=[], contactBatches=[], usageCalls=[];
   const phone={id:'sender-db',phone_number_id:'payload-sender',user_id:wrongSender?'other':'u',company_id:'c'};
   const deps={
+    uuid:require('uuid'),
+    '../utils/campaignContactName':campaignContactName,
+    '../utils/campaignFailure':require('../src/app/utils/campaignFailure'),
     '../utils/activePhone': require('./helpers/active-phone.cjs'),
     './contactOptOut.service':{excluded:async()=>new Set(excluded)},
     '../utils/campaignPhone':require('../src/app/utils/campaignPhone'),
@@ -28,15 +35,15 @@ function fixture({contacts=[], saved=contacts, excluded=[], wrongSender=false, t
     '../utils/campaignImage':campaignImage,
     '../utils/campaignDocument':campaignDocument,
     './planUsage.service':{run:async(_user,feature,fn,amount=1)=>{usageCalls.push({feature,amount});writes.push(feature === 'Contact' ? 'contact-usage' : 'usage');return fn({});}},
-    '../models/campaign.model':{create:async data=>{writes.push({campaign:data});return {id:'campaign',...data};}},
-    '../models/campaignMessage.model':{bulkCreate:async data=>{writes.push({messages:data});}},
-    './contact.service':{getContactsByFilters:async()=>contacts},
+    '../models/campaign.model':{create:async data=>{writes.push({campaign:data});return {id:'campaign',...data};},...campaignModel},
+    '../models/campaignMessage.model':{bulkCreate:async data=>{writes.push({messages:data});},...messageModel},
+    './contact.service':{getContactsByFilters:async(...args)=>{reads.push(['filters',...args]);return contacts;}},
     '../models/template.model':{findById:async()=>{reads.push('template');return {status:'APPROVED',components};}},
     '../models/contact.model':{findCampaignPhoneCandidates:async(...args)=>{reads.push(['candidates',...args]);return saved;},
       findWithFilters:()=>{throw Error('Unexpected redundant contact lookup');},
       bulkCreate:async data=>{contactBatches.push(data);writes.push('contacts');}},
     '../models/contactList.model':{findSelectedForPhone:async(...args)=>{reads.push(['lists',...args]);return availableLists ?? args[3].map(id=>({id}));}},
-    '../models/contactTag.model':{findByName:async()=>tag},
+    '../models/contactTag.model':{findForCampaign:async(...args)=>{reads.push(['tags',...args]);return tags;}},
     '../models/phoneNumber.model':{findByPhoneNumberId:async()=>{reads.push('sender');return phone;}},
     '../../queues/campaignExecution.queue':{campaignExecutionQueue:{add:async()=>writes.push('queue')}},
   };
@@ -614,14 +621,83 @@ test('explicit numbers reuse contacts connected to the payload sender',async()=>
 });
 test('selected numbers not matching filters return a specific campaign error',async()=>{
  const contact={id:'contact',phone_number:'+919372597458',country_code:'91',phone_number_id:'sender-db'};
- const f=fixture({saved:[contact],contacts:[]});
- await assert.rejects(f.service.createCampaign('u','c',{...payload,contact_filters:{contactNumber:['+919372597458'],tag_ids:['tag']}}),/none of the selected contact numbers match/);
+ const tagId='87af00e3-cdf0-4c59-9950-143dbadf5ebc';
+ const f=fixture({saved:[contact],contacts:[],tags:[{id:tagId,name:'VIP'}]});
+ await assert.rejects(f.service.createCampaign('u','c',{...payload,contact_filters:{contactNumber:['+919372597458'],tag_ids:[tagId]}}),/none of the selected contact numbers match/);
  assert.equal(f.writes.length,0);
 });
 test('unknown tags cannot fall back to sending to all contacts',async()=>{
  const f=fixture({contacts:[{phone_number:'+919372597458'}]});
  await assert.rejects(f.service.createCampaign('u','c',{...payload,contact_filters:{tags:['missing']}}),/selected contact tags/);
  assert.equal(f.writes.length,0);
+});
+
+test('preview and creation resolve tag UUIDs and normalized names to the same scoped filter',async()=>{
+ const id='87af00e3-cdf0-4c59-9950-143dbadf5ebc';
+ const contacts=[{id:'contact',name:'Alice',phone_number:'+919372597458',phone_number_id:'sender-db'}];
+ for(const contact_filters of [{tags:[' VIP ']},{tags:[id]},{tag_ids:[id]}, {tag_ids:[id],tags:['vip',id]}]) {
+  for(const preview of [false,true]) {
+   const f=fixture({contacts,tags:[{id,name:'VIP'}]});
+   const result=await f.service.createCampaign('u','c',{...payload,contact_filters},preview);
+   assert.equal(result.total_recipients,1);
+   assert.deepEqual(Array.from(f.reads.find(row=>row[0]==='filters')[3].tag_ids),[id]);
+   assert.deepEqual(f.reads.find(row=>row[0]==='tags').slice(1,3),['u','c']);
+   if(preview) assert.deepEqual(f.writes,[]);
+  }
+ }
+});
+
+test('malformed and partially unavailable tag selections fail before contact creation or sends',async()=>{
+ const id='87af00e3-cdf0-4c59-9950-143dbadf5ebc';
+ for(const contact_filters of [{tags:'VIP'}, {tags:[{}]}, {tags:[' ']}, {tag_ids:['bad']},
+  {tags:['VIP','missing']}, {tag_ids:[id],tags:['missing']}]) {
+  const f=fixture({tags:[{id,name:'VIP'}]});
+  await assert.rejects(f.service.createCampaign('u','c',{...payload,
+   contact_filters:{...contact_filters,contactNumber:['+919372597458']}}));
+  assert.deepEqual(f.writes,[]);
+  assert.ok(!f.reads.some(row=>row[0]==='filters' || row[0]==='candidates'));
+ }
+});
+
+test('contact name aliases use a real imported name and never a phone placeholder',async()=>{
+ const f=fixture();
+ for(const field of ['name','fullName','contact.name','contact.fullName','contactName','contact_name','Contact Name']) {
+  for(const attributes of [{fullName:'Alice'},JSON.stringify({'Contact Name':'Alice'})]) {
+   assert.equal(f.service.resolveTemplateVariables({name:'+91 93725 97458',attributes},
+    {'1':{field,fallbackValue:'Guest'}})['1'],'Alice');
+  }
+  assert.equal(f.service.resolveTemplateVariables({name:'9372597458'},
+   {'1':{field,fallbackValue:'Guest'}})['1'],'Guest');
+  assert.equal(f.service.resolveTemplateVariables({name:'Alice',attributes:{fullName:'Old Name'}},
+   {'1':{field,fallbackValue:'9372597458'}})['1'],'Alice');
+ }
+ const preview=await f.service.previewRecipients('u','c',{phone_number_id:'payload-sender',
+  contact_filters:{contactNumber:['+919372597458']}});
+ assert.equal(preview.contacts[0].name,null);
+ assert.deepEqual(f.writes,[]);
+});
+
+test('failure rows and grouped stats share guidance; progress survives a removed completed job',async()=>{
+ const stats={total_count:4,pending_count:0,sent_count:1,delivered_count:0,read_count:1,failed_count:1,skipped_count:1,total_cost:0};
+ const f=fixture({campaignModel:{findById:async()=>({id:'campaign',status:'completed',total_recipients:4})},
+  messageModel:{getCampaignStats:async()=>stats,getDeferredCount:async()=>0,
+   failureMessageStats:async()=>[{error_code:'132000',error_message:'Wrong variable count',total:'1'}],
+   getCampaignMessageStatus:async()=>({data:[
+    {status:'failed',errorCode:'132000',errorMessage:'Wrong variable count'},
+    {status:'read',errorCode:'132000',errorMessage:'Old error'},
+   ],pagination:{total:2}})}});
+ const rows=await f.service.getCampaignMessagesInfo('campaign');
+ assert.equal(rows.data[0].failure.action,'edit_variables');
+ assert.equal(rows.data[0].failure.automatic_retry,false);
+ assert.equal(rows.data[1].failure,null);
+ const summary=await f.service.getCampaignStats('campaign');
+ assert.equal(summary.failure_breakdown[0].total,1);
+ assert.deepEqual(summary.failure_breakdown[0].failure,rows.data[0].failure);
+ assert.equal(summary.progress_percentage,100);
+ const progress=await f.service.getCampaignProgress('campaign');
+ assert.equal(progress.progress_percentage,100);
+ assert.equal(progress.processed_count,4);
+ assert.equal(progress.skipped_count,1);
 });
 test('opted-out recipients and a sender owned by another user cannot create a campaign',async()=>{
  const f=fixture({contacts:[{phone_number:'+919372597458',phone_number_id:'sender-db'}],excluded:['919372597458']});
