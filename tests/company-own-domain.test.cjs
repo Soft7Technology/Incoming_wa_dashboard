@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const express = require('express');
 const { prepareValue } = require('pg/lib/utils');
 const { loadSource } = require('./helpers/background-database.cjs');
+const dnsInstructions = loadSource('src/app/utils/companyDomainDns.ts');
 
 class HttpError extends Error {
   constructor(message, statusCode = 400, _operational = true, details) {
@@ -85,11 +86,15 @@ function serviceFixture({ token = 'test-token', postError, getError, dbError } =
   const details = { id: 'cloudflare-hostname', hostname: domain.domain_name, status: 'pending',
     ssl: { status: 'pending_validation', validation_records: [{ txt_name: '_acme-challenge.example.com', txt_value: 'verification' }] } };
   const service = loadSource('src/app/services/company.service.ts', {
+    '../utils/companyDomainDns': dnsInstructions,
     '@surefy/exceptions/CustomError': { CustomError: HttpError },
     '../models/companyDomain.model': {
       create: async data => { writes.push(data); return domain; },
       getCompanyDomainById: async () => domain,
-      update: async (_id, data) => { if (dbError) throw dbError; writes.push(data); return data; },
+      getCompanyDomains: async () => [domain],
+      findCompanyDomainByCompanyId: async () => [domain],
+      domainById: async () => domain,
+      update: async (_id, data) => { if (dbError) throw dbError; writes.push(data); return { ...domain, ...data }; },
     },
     axios: {
       post: async (...args) => { providerCalls.push(args); if (postError) throw postError; return { data: { success: true, result: { id: details.id } } }; },
@@ -101,11 +106,60 @@ function serviceFixture({ token = 'test-token', postError, getError, dbError } =
 
 test('own-domain service returns domain details and does not log the provider token', async () => {
   const f = serviceFixture();
-  assert.equal((await f.service.createDomainName('user', 'company', 'app.example.com')).id, 'domain');
+  const result = await f.service.createDomainName('user', 'company', 'app.example.com');
+  assert.equal(result.id, 'domain');
+  assert.equal(result.dns_records[0].name, 'app');
   assert.equal(f.providerCalls.length, 2);
   for (const call of f.providerCalls) assert.equal(call.at(-1).timeout, 15000);
   assert.equal(f.writes[1].ssl_validation_records[0].name, '_acme-challenge.example.com');
   assert.equal(JSON.stringify(f.logs).includes('test-token'), false);
+});
+
+test('domain list and details expose the same CNAME instructions', async () => {
+  const f = serviceFixture();
+  for (const row of [await f.service.getCompanyDomainById('domain'),
+    ...(await f.service.getCompanyDomains('user')), ...(await f.service.getCompanyCustomDomain('company'))]) {
+    assert.equal(row.dns_records[0].name, 'app');
+    assert.equal(row.dns_records[0].fqdn, 'app.example.com');
+    assert.equal(row.dns_records[0].value, 'app.soft7.in');
+  }
+});
+
+test('DNS names handle apex, multi-label suffixes and nested subdomains without losing labels', () => {
+  for (const [hostname, zone, name] of [
+    ['app.company.in', 'company.in', 'app'], ['app.company.co.in', 'company.co.in', 'app'],
+    ['portal.eu.company.co.uk', 'company.co.uk', 'portal.eu'], ['company.in', 'company.in', '@'],
+  ]) {
+    const row = dnsInstructions.withCompanyDomainDns({ domain_name: hostname });
+    assert.equal(row.dns_zone, zone);assert.equal(row.dns_records[0].name, name);
+    assert.equal(row.requires_apex_alias, name === '@');
+  }
+});
+
+test('DNS proof names become zone-relative while original provider values remain intact', () => {
+  const proof = {type:'txt',name:'_cf-custom-hostname.app.company.in',value:'provider-proof'};
+  const row = dnsInstructions.withCompanyDomainDns({domain_name:'app.company.in',ownership_verification:proof,
+    ssl_validation_records:[{type:'txt',name:'_acme-challenge.app.company.in',value:'ssl-proof'}]});
+  assert.equal(row.dns_records[1].name,'_cf-custom-hostname.app');
+  assert.equal(row.dns_records[1].fqdn,proof.name);assert.equal(row.dns_records[1].value,proof.value);
+  assert.equal(row.dns_records[2].name,'_acme-challenge.app');
+  assert.equal(row.ownership_verification,proof);
+  const pending=dnsInstructions.withCompanyDomainDns({domain_name:'app.company.in',ownership_verification:{},ssl_validation_records:[],
+    cloudflare_metadata:{ownership_verification:proof,ssl:{validation_records:[{txt_name:'old',txt_value:'stale'}]}}});
+  assert.equal(pending.dns_records.length,1,'no invented or stale verification records');
+});
+
+test('status refresh exposes current provider proofs and preserves multiple TXT values at one name', async () => {
+  const f=serviceFixture();
+  const row=await f.service.getDomainStatus('domain');
+  assert.equal(row.dns_records[0].name,'app');
+  assert.equal(row.dns_records[1].value,'verification');
+  const multi=dnsInstructions.withCompanyDomainDns({domain_name:'app.company.in',ssl_validation_records:
+    ['first-proof','second-proof'].map(value=>({type:'txt',name:'_acme-challenge.app.company.in',value}))});
+  assert.equal(multi.dns_records.length,3);
+  assert.equal(multi.dns_records[1].name,'_acme-challenge.app');
+  assert.equal(multi.dns_records[2].name,'_acme-challenge.app');
+  assert.notEqual(multi.dns_records[1].value,multi.dns_records[2].value);
 });
 
 test('missing Cloudflare configuration fails before inserting a domain', async () => {

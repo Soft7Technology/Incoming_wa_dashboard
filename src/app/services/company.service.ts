@@ -1,3 +1,4 @@
+import { withCompanyDomainDns } from '../utils/companyDomainDns';
 import { calculatePlanPeriod } from '../utils/subscriptionDuration';
 import { newTrialDays } from '../utils/freeTrialPolicy';
 import { snapshotPlanAddons } from '../utils/planFeatures';
@@ -485,9 +486,7 @@ class CompanyService {
       cloudflare_metadata: details,
     });
 
-    return await companyDomainModel.getCompanyDomainById(
-      companyDomain.id
-    );
+    return withCompanyDomainDns(await companyDomainModel.getCompanyDomainById(companyDomain.id));
   }
 
   //   async createUser(
@@ -535,12 +534,12 @@ class CompanyService {
 
   async getCompanyDomains(userId: string) {
     const companyDomain = await companyDomainModel.getCompanyDomains(userId)
-    return companyDomain
+    return companyDomain.map(withCompanyDomainDns)
   }
 
   async getCompanyDomainById(custom_domain: string) {
     const companyDomainDetails = await companyDomainModel.getCompanyDomainById(custom_domain)
-    return companyDomainDetails
+    return withCompanyDomainDns(companyDomainDetails)
   }
 
   async approvedCompanyDomain(custom_domain: string) {
@@ -703,7 +702,7 @@ class CompanyService {
 
   async getCompanyCustomDomain(companyId: string) {
     const customDomain = await companyDomainModel.findCompanyDomainByCompanyId(companyId)
-    return customDomain
+    return customDomain.map(withCompanyDomainDns)
   }
 
   async getDomainStatus(domainId: string) {
@@ -742,7 +741,7 @@ class CompanyService {
         },
       });
 
-    return updateDomainDetails;
+    return withCompanyDomainDns(updateDomainDetails);
   }
 }
 

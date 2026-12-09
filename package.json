@@ -80,6 +80,7 @@
     "pg": "^8.12.0",
     "proxy-addr": "^2.0.7",
     "swagger-ui-express": "^5.0.0",
+    "tldts": "^7.6.6",
     "tsc-alias": "^1.8.16",
     "uuid": "^9.0.1",
     "xlsx": "^0.18.5"
