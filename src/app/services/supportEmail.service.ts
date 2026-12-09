@@ -33,8 +33,8 @@ export function createSupportTicketNotifier(
         disableFileAccess: true, disableUrlAccess: true,
       });
       await transporter.sendMail({
-        from: { name: 'Soft7 Support', address: user }, to: recipient,
-        ...(reply?.fromSupport ? { replyTo: { name: 'Soft7 Support', address: helpdesk } } :
+        from: { name: 'Simpleflow', address: user }, to: recipient,
+        ...(reply?.fromSupport ? { replyTo: { name: 'Simpleflow', address: helpdesk } } :
           singleAddress.test(ticket.email) ? { replyTo: { name: ticket.name, address: ticket.email } } : {}),
         subject: `[Support ticket ${ticket.id}] ${ticket.subject.replace(/[\r\n]+/g, ' ').slice(0, 255)}`,
         text: `${reply ? (reply.fromSupport ? 'Support replied to your request' : 'Customer replied to a support request') : 'New support request'}\n\nTicket: ${ticket.id}\nName: ${ticket.name}\nEmail: ${ticket.email}\nSubject: ${ticket.subject}\n\n${reply?.message ?? ticket.message}`,
