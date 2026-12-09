@@ -139,14 +139,14 @@ export class SupportLiveService {
     const body = supportObject(input);
     const message = supportText(body.message, 'message');
     const clientId = body.client_message_id === undefined ? null : supportUuid(body.client_message_id, 'client_message_id');
-    return this.database.transaction(async connection => {
+    const result = await this.database.transaction(async connection => {
       const actor = await this.actor(scope, connection);
       const ticket = await this.ticketFor(actor, ticketId, connection, true);
       if (clientId) {
         const existing = await connection('ticket_conversation').where({ ticket_id: ticket.id, user_id: actor.id, client_message_id: clientId }).first();
         if (existing) {
           if (existing.message !== message) throw conflict('client_message_id was already used for a different message');
-          return { ...existing, sender_role: actor.role };
+          return { message: { ...existing, sender_role: actor.role }, ticket, created: false, fromSupport: false };
         }
       }
       if (['closed', 'resolved'].includes(ticket.status)) throw conflict('Reopen this ticket before sending a message');
@@ -157,8 +157,13 @@ export class SupportLiveService {
         message, client_message_id: clientId, forward_by: ticket.forward_by, forward_superadmin: ticket.forward_superadmin,
       }).returning('*');
       await connection('support_tickets').where({ id: ticket.id }).update({ updated_at: connection.fn.now() });
-      return { ...reply, sender_role: actor.role };
+      return { message: { ...reply, sender_role: actor.role }, ticket, created: true,
+        fromSupport: actor.admin && actor.id !== ticket.user_id };
     });
+    if (result.created) await this.notifyTicket(result.ticket, {
+      id: result.message.id, message: result.message.message, fromSupport: result.fromSupport,
+    });
+    return result.message;
   }
 
   async join(scope: SupportScope, id: unknown) {

@@ -35,11 +35,35 @@ test('support uses its own SMTP credentials and fixed recipient; ticket content 
   assert.ok(!/[\r\n]/.test(mail.subject));
   assert.equal(mail.disableUrlAccess, true);
 });
-test('disabled configuration and live chat do not open SMTP connections', async () => {
+test('disabled configuration does not open SMTP connections', async () => {
   const factory = () => { throw Error('Transport must not be created'); };
   const log = () => assert.fail('Unexpected SMTP attempt');
   await createSupportTicketNotifier({ ...env, SUPPORT_EMAIL_ENABLED: 'false' }, factory, log)(ticket);
-  await createSupportTicketNotifier(env, factory, log)({ ...ticket, channel: 'live_chat' });
+});
+
+test('live chat creation and customer followups notify helpdesk; staff replies go to the customer', async () => {
+  const mails = [];
+  const notify = createSupportTicketNotifier({ ...env, SUPPORT_EMAIL_TO: 'queue@example.test' },
+    () => ({ sendMail: async mail => mails.push(mail) }));
+  const chat = { ...ticket, channel: 'live_chat' };
+  await notify(chat);
+  await notify(chat, { id: crypto.randomUUID(), message: 'Customer followup', fromSupport: false });
+  await notify(chat, { id: crypto.randomUUID(), message: 'Staff answer', fromSupport: true });
+  assert.deepEqual(mails.map(m => m.to), ['queue@example.test', 'queue@example.test', ticket.email]);
+  assert.ok(mails[1].text.endsWith('Customer followup'));
+  assert.ok(mails[2].text.endsWith('Staff answer'));
+  assert.equal(mails[2].from.address, env.SUPPORT_SMTP_USER);
+  assert.equal(mails[2].replyTo.address, 'queue@example.test');
+  assert.equal(mails[2].subject, mails[0].subject);
+});
+
+test('staff email never sends to a malformed or multiple customer address', async () => {
+  let calls = 0;
+  const notify = createSupportTicketNotifier(env, () => ({ sendMail: async () => calls++ }), () => {});
+  for (const email of ['', 'a@example.test,b@example.test', 'a@example.test\r\nBcc:b@example.test']) {
+    await notify({ ...ticket, email }, { id: crypto.randomUUID(), message: 'Answer', fromSupport: true });
+  }
+  assert.equal(calls, 0);
 });
 test('SMTP failure does not reject a committed ticket or log sensitive values', async () => {
   let logged;
@@ -96,4 +120,60 @@ test('transaction failure sends no notification', async () => {
   const f = serviceFixture({ rollback: true });
   await assert.rejects(f.service.create({}, ticket, 'ticket'), /commit failed/);
   assert.equal(f.count(), 0);
+});
+
+function replyFixture({ duplicate = false, rollback = false, admin = true, owner = false, status = 'open' } = {}) {
+  let committed = false;
+  const notifications = [];
+  const actor = { id: crypto.randomUUID(), company_id: crypto.randomUUID(), role: admin ? 'admin' : 'user', admin };
+  const savedTicket = { ...ticket, user_id: owner ? actor.id : crypto.randomUUID(), status };
+  const savedMessage = { id: crypto.randomUUID(), message: 'Reply text' };
+  const db = () => {};
+  db.transaction = async callback => {
+    const connection = () => {
+      const builder = { where: () => builder, first: async () => duplicate ? savedMessage : undefined,
+        insert: data => { builder.row = data; return builder; }, returning: async () => [builder.row], update: async () => 1 };
+      return builder;
+    };
+    connection.fn = { now: () => new Date() };
+    const result = await callback(connection);
+    if (rollback) throw Error('commit failed');
+    committed = true;
+    return result;
+  };
+  const { SupportLiveService } = load('src/app/services/supportLive.service.ts', {
+    '@surefy/database': { __esModule: true, default: db }, './supportEmail.service': { notifyNewSupportTicket: async () => {} },
+    '@surefy/exceptions/CustomError': { CustomError: Error },
+    '../utils/supportValidation': { supportObject: x => x, supportText: x => x, supportUuid: x => x },
+  });
+  const service = new SupportLiveService(db, async (...args) => { assert.equal(committed, true); notifications.push(args); });
+  service.actor = async () => actor;
+  service.ticketFor = async () => savedTicket;
+  return { service, notifications, savedTicket };
+}
+
+test('replies notify after commit using stored ticket and preserve the message response', async () => {
+  for (const options of [{ admin: true }, { admin: false, owner: true }, { admin: true, owner: true }]) {
+    const f = replyFixture(options);
+    const result = await f.service.reply({}, ticket.id, { message: 'Reply text', email: 'ignored@example.test' });
+    assert.equal(result.message, 'Reply text');
+    assert.equal(result.sender_role, options.admin ? 'admin' : 'user');
+    assert.equal(result.ticket, undefined);
+    assert.equal(f.notifications.length, 1);
+    assert.equal(f.notifications[0][0], f.savedTicket);
+    assert.equal(f.notifications[0][1].fromSupport, options.admin && !options.owner);
+    assert.equal(f.notifications[0][1].id, result.id);
+  }
+});
+
+test('replayed, rejected and rolled back replies send no email', async () => {
+  const replay = replyFixture({ duplicate: true });
+  await replay.service.reply({}, ticket.id, { message: 'Reply text', client_message_id: crypto.randomUUID() });
+  assert.equal(replay.notifications.length, 0);
+  await assert.rejects(replay.service.reply({}, ticket.id, { message: 'Different', client_message_id: crypto.randomUUID() }));
+  for (const options of [{ rollback: true }, { status: 'closed' }, { status: 'resolved' }]) {
+    const f = replyFixture(options);
+    await assert.rejects(f.service.reply({}, ticket.id, { message: 'Reply text' }));
+    assert.equal(f.notifications.length, 0);
+  }
 });
