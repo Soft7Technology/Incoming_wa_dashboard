@@ -10,4 +10,17 @@ Delivery is a bounded, best-effort SMTP attempt after commit. SMTP failure is lo
 
 Before activation, verify SMTP authentication from an API pod using Nodemailer's `verify()` without sending a message. Roll out only the API deployment with the notification code and dedicated support environment settings; background campaign workers do not need restarting. Validate ordinary ticket creation separately from live chat and account emails.
 
-On 4 December 2026, the supplied helpdesk credentials returned `535 5.7.8 Authentication Failed` from both `smtp.zoho.in:465` and `smtppro.zoho.in:465`. Notifications remain disabled pending a working mailbox/app password. If two-factor authentication is enabled, use a [Zoho application-specific password](https://www.zoho.com/mail/help/zoho-smtp.html).
+Production uses Hostinger for support notifications:
+
+```dotenv
+SUPPORT_EMAIL_ENABLED=true
+SUPPORT_EMAIL_TO=help@simpleflow.in
+SUPPORT_SMTP_HOST=smtp.hostinger.com
+SUPPORT_SMTP_PORT=465
+SUPPORT_SMTP_SECURE=true
+SUPPORT_SMTP_USER=help@simpleflow.in
+```
+
+Set `SUPPORT_SMTP_PASS` to the mailbox password in the deployment Secret. The example environment keeps notifications disabled until credentials are configured. These settings apply to new support tickets across all companies; they do not send a confirmation email to the customer or notifications for ticket replies.
+
+Verified on 9 December 2026: both running API replicas have support notifications enabled with this sender and recipient. Hostinger MX, SPF and all three standard DKIM records resolve publicly. Creating a support ticket through the production API returned HTTP 200, and its notification arrived in the help mailbox Inbox. The test ticket was subsequently closed. No application rebuild or database migration was required because the notification code was already deployed.
