@@ -1,3 +1,5 @@
+import { resolveTemplateButtonEdge, templateReplyPrefix } from './templateButtonRouting';
+
 type GraphIndex = {
   nodes: Map<string, any>;
   outgoing: Map<string, any[]>;
@@ -65,6 +67,7 @@ export function resolveInteractiveEdge(bot: any, currentNodeId: string, incoming
   const index = indexGraph(bot);
   const current = index.nodes.get(currentNodeId);
   if (!current) return undefined;
+  if (incomingId?.startsWith(templateReplyPrefix)) return resolveTemplateButtonEdge(bot, incomingId);
   const edges = index.outgoing.get(currentNodeId) || [];
   const unique = (matches: any[]) => matches.length === 1 ? matches[0] : undefined;
   if (incomingId) {

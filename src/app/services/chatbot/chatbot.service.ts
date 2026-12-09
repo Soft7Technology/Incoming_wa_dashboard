@@ -1,6 +1,7 @@
 import chatSessionModel from '@surefy/console/app/models/chatSession.model';
 import { getRuntimeBot } from './runtimeBot';
 import { resolveInteractiveEdge } from './interactiveChoice';
+import { templateReplyPrefix } from './templateButtonRouting';
 import chatBotNodeModel from '@surefy/console/models/chatBotNode.model';
 import chatBotEdgeModel from '@surefy/console/models/chatBotEdge.model';
 import messageService from "@surefy/console/services/message.service"
@@ -57,6 +58,8 @@ export async function handleIncomingMessageChatBot(phoneNumberId: any, message: 
       sessionBot, activeSession.current_node_id, incomingId, incomingText
     );
     const connectedReply = Boolean(choice);
+    // A stale template branch must not become an unrelated keyword trigger.
+    if (incomingId?.startsWith(templateReplyPrefix) && !connectedReply) return null;
     if (choice) console.info('[Chatbot Routing] Choice selected', {
       chatbotId: sessionBot.id, phoneNumberId, source: choice.source, target: choice.target,
     });

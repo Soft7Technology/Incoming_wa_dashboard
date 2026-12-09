@@ -89,6 +89,7 @@ test('invalid or ambiguous media is rejected instead of sending an empty attachm
 function engineHarness(queueError) {
   const writes = [], jobs = [];
   const engine = load('src/app/services/chatbot/engine/executeNode.ts', {
+    '../whatsappTemplateNode': load('src/app/services/chatbot/whatsappTemplateNode.ts'),
     '@surefy/console/utils': { buildResponse: responseBuilder() },
     '@surefy/console/app/models/chatSession.model': { update: async (id, data) => writes.push({ id, data }) },
     '../../../utils/chatbotDelay': delayHelpers,

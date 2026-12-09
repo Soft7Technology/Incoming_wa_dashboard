@@ -1,5 +1,6 @@
 import { runAiAgentNode } from '../aiAgentNode';
 import { isWhatsAppTemplateKey, resolveTemplateVariables } from '../whatsappTemplateNode';
+import { templateButtonPayloads, edgeHandle, isDefaultHandle } from '../templateButtonRouting';
 import phoneNumberModel from '../../../models/phoneNumber.model';
 import axios from 'axios';
 import { parseChatbotDelay } from '../../../utils/chatbotDelay';
@@ -413,8 +414,10 @@ export const executeNode = async ({
     /**
      * NORMAL Message NODES
     */
+    const buttonPayloads = isWhatsAppTemplateKey(key) ? templateButtonPayloads(currentNode, bot.edges) : {};
     const response = isWhatsAppTemplateKey(key)
         ? { type: 'template', template_id: data.attributes?.template_id,
+            button_payloads: buttonPayloads,
             variables: resolveTemplateVariables(data.attributes?.variables, session.variables || {}) }
         : await buildResponse(currentNode, session, bot);
     if (response?.stopChatbot) {
@@ -662,11 +665,16 @@ export const executeNode = async ({
         }
     }
 
+    // A template with connected quick replies stays here until a button is clicked.
+    if (isWhatsAppTemplateKey(key) && Object.keys(buttonPayloads).length) {
+        await chatSessionModel.update(session.id, { current_node_id: currentNode.id });
+        return response;
+    }
     // Text and media sends continue automatically; interactive/question nodes wait.
     if (key !== "@whatsapp/send-text-message" && key !== "@whatsapp/send-media-message" && !isWhatsAppTemplateKey(key)) return response;
 
     const edge = bot.edges.find(
-        (e: any) => e.source === currentNode.id
+        (e: any) => e.source === currentNode.id && (!isWhatsAppTemplateKey(key) || isDefaultHandle(edgeHandle(e)))
     );
 
     if (!edge) {

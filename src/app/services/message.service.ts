@@ -832,7 +832,7 @@ class MessageService {
       if (!phone) throw new Error('Chatbot WhatsApp number not found');
       assertActivePhone(phone);
       const { prepareChatbotTemplate } = await import('./chatbot/whatsappTemplateNode');
-      const { record, template } = await prepareChatbotTemplate(phone, response.template_id, response.variables);
+      const { record, template } = await prepareChatbotTemplate(phone, response.template_id, response.variables, response.button_payloads);
       return this.sendMessage({ user_id: phone.user_id, company_id: phone.company_id,
         phone_number_id: phone.id, campaign_id: null, to, type: 'template', template },
         { phoneNumber: phone, templateRecord: record, allowUnverifiedRecipient: true, source: 'chatbot' });

@@ -73,3 +73,7 @@ backups/
 !/tests/rsvp-contact-attribute-migration.test.cjs
 !/tests/user-webhooks.test.cjs
 !/tests/campaign-failures.test.cjs
+
+!/tests/chatbot-template-buttons.test.cjs
+!/tests/chatbot-whatsapp-template.test.cjs
+!/tests/chatbot-media.test.cjs
