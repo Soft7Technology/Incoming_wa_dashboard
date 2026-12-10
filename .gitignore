@@ -77,3 +77,5 @@ backups/
 !/tests/chatbot-template-buttons.test.cjs
 !/tests/chatbot-whatsapp-template.test.cjs
 !/tests/chatbot-media.test.cjs
+!/tests/contact-assignment.test.cjs
+!/tests/inbox-quick-replies.test.cjs

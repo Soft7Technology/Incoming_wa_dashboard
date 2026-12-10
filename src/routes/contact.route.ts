@@ -29,6 +29,9 @@ ContactRoute.put('/tags/:id', ownedResource('contact_tags', 'id'), ContactContro
 ContactRoute.delete('/tags/:id', ownedResource('contact_tags', 'id'), ContactController.deleteTag);
 
 
+// Assignment picker returns accepted active members with real users.id values.
+ContactRoute.get('/team/accepted', ContactController.getAcceptedTeamMembers);
+
 // Contact CRUD
 ContactRoute.post('/', ownedPhone, checkPlanLimit('Contact'), ContactController.createContact);
 ContactRoute.get('/', ContactController.getContacts);

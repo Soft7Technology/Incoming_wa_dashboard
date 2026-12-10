@@ -1,5 +1,7 @@
 # WhatsApp CRM inbox: frontend integration
 
+For saved message snippets in the composer, see [Inbox quick replies](inbox-quick-replies-frontend.md). For sharing a contact's chat with selected team members, see [Assigned contacts and team inbox](team-contact-assignment-frontend.md).
+
 ## Read and unread
 
 Inbox state means whether a CRM user has viewed **incoming customer messages**. It is shared across the account/team, not a separate read state for each agent.

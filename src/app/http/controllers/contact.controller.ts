@@ -1,3 +1,4 @@
+import { assignableMembers } from '../../services/contactAssignment.service';
 import { addTagsToContacts } from '../../services/contactBulkTags.service';
 import { Request, Response } from 'express';
 import { successResponse, tryCatchAsync } from '@surefy/utils/Controller';
@@ -107,7 +108,7 @@ class ContactController {
 
     // Team members must only see contacts assigned to them.
     // Permission flags control what actions they can perform, not what data they see.
-    const isTeamMember = req.userId !== req.ownerId;
+    const isTeamMember = req.userId !== (req.ownerId ?? req.userId);
 
     const filters = {
       unpaginated,
@@ -146,7 +147,7 @@ class ContactController {
 
     // Team members must only see contacts assigned to them.
     // Permission flags control what actions they can perform, not what data they see.
-    const isTeamMember = req.userId !== req.ownerId;
+    const isTeamMember = req.userId !== (req.ownerId ?? req.userId);
     const { phoneNumberId } = req.params
 
     const filters = {
@@ -184,7 +185,7 @@ class ContactController {
     const contact = await ContactService.getContactById(id);
 
     // Enforce that a team member without general contact permission can only view contacts assigned to them
-    const isTeamMember = req.userId !== req.ownerId;
+    const isTeamMember = req.userId !== (req.ownerId ?? req.userId);
     if (isTeamMember) {
       const teamRow = await db('user_team')
         .where({ email: req.email, invite_status: 'accepted' })
@@ -614,7 +615,7 @@ class ContactController {
       return res.status(404).json({ success: false, message: 'Contact not found for this phone number' });
     }
 
-    const updated = await ContactService.userAssignedContact(contact.id, assigned_to);
+    const updated = await ContactService.userAssignedContact(contact.id, assigned_to, effectiveUserId, req.companyId!);
 
     return successResponse(req, res, 'Contact assigned successfully', updated);
   });
@@ -624,7 +625,7 @@ class ContactController {
    * Return team members whose invite_status = 'accepted' — returns real users.id
    */
   getAcceptedTeamMembers = tryCatchAsync(async (req: AuthRequest, res: Response) => {
-    const members = await userTeamModel.findAcceptedByInviter(req.userId!);
+    const members = await assignableMembers((req.ownerId ?? req.userId)!, req.companyId!);
     return successResponse(req, res, 'Accepted team members retrieved', members);
   });
 
@@ -635,7 +636,7 @@ class ContactController {
     const { assigned_to } = req.body
     const { contactId } = req.params
 
-    const userAssignedContact = await ContactService.userAssignedContact(contactId, assigned_to)
+    const userAssignedContact = await ContactService.userAssignedContact(contactId, assigned_to, (req.ownerId ?? req.userId)!, req.companyId!)
     successResponse(req, res, `User assigned ${contactId}`, userAssignedContact, HttpStatusCode.OK)
   })
 }

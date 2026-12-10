@@ -65,6 +65,7 @@ test('tag, message and custom-column requests reach controllers without quota mi
   }).default);
   app.use('/messages', loadSource('src/routes/message.route.ts', {
     express, '@surefy/console/http/controllers/message.controller': controller,
+    '../app/http/middleware/accountScope': { assignedConversation: next },
   }).default);
   app.use('/columns', loadSource('src/routes/column.route.ts', {
     express, '@surefy/console/http/controllers/column.controller': controller,

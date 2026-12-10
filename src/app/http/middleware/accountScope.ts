@@ -4,6 +4,9 @@ import HTTP403Error from '@surefy/exceptions/HTTP403Error';
 import HTTP404Error from '@surefy/exceptions/HTTP404Error';
 import db from '@surefy/database';
 import phoneNumberModel from '../../models/phoneNumber.model';
+import { assignmentIds, validateAssignments } from '../../services/contactAssignment.service';
+import contactModel from '../../models/contact.model';
+import HTTP400Error from '@surefy/exceptions/HTTP400Error';
 
 export function accountScope(req: JWTAuthRequest, _res: Response, next: NextFunction) {
   if (!req.companyId || !(req.ownerId ?? req.userId)) {
@@ -48,16 +51,34 @@ export async function accountAssignments(req: JWTAuthRequest, _res: Response, ne
     if (assigned === undefined) return next();
     const ownerId = req.ownerId ?? req.userId;
     if (req.userId !== ownerId) throw new HTTP403Error({ message: 'Only the account owner can change contact assignments' });
-    // A null assignee clears assignment; it is not a user ID to look up in the team.
-    const ids = assigned === null ? [] : Array.isArray(assigned) ? assigned : [assigned];
-    for (const id of ids) {
-      if (id === ownerId) continue;
-      const member = await db('users as u')
-        .join('user_team as t', 't.email', 'u.email')
-        .where({ 'u.id': id, 'u.company_id': req.companyId, 't.company_id': req.companyId,
-          't.invite_sent_by': ownerId, 't.invite_status': 'accepted' })
-        .whereNull('u.deleted_at').first();
-      if (!member) throw new HTTP403Error({ message: 'Contact assignee must belong to your team' });
+    const ids = assignmentIds(assigned);
+    await validateAssignments(ownerId!, req.companyId!, ids);
+    // Preserve scalar input for the additive /assigned endpoint; contact edits
+    // always store a flat UUID array.
+    if (!req.params.contactId) req.body.assigned_to = ids;
+    next();
+  } catch (error) { next(error); }
+}
+
+/** Recheck assignment when opening/sending a conversation, including after reassignment. */
+export async function assignedConversation(req: JWTAuthRequest, _res: Response, next: NextFunction) {
+  try {
+    const ownerId = req.ownerId ?? req.userId;
+    const input = req.method === 'GET' ? req.query : req.body;
+    const number = req.method === 'GET' ? input.leadNumber : input.to;
+    if (typeof input.phone_number_id !== 'string' || !input.phone_number_id.trim() ||
+        typeof number !== 'string' || !number.trim()) {
+      throw new HTTP400Error({ message: 'phone_number_id and customer phone number are required' });
+    }
+    const phone = await phoneNumberModel.findByPhoneNumberId(input.phone_number_id);
+    if (!ownerId || !req.companyId || !phone || phone.user_id !== ownerId || phone.company_id !== req.companyId) {
+      throw new HTTP404Error({ message: 'Phone number not found in your account' });
+    }
+    if (req.userId !== ownerId) {
+      const contact = await contactModel.findOwnedByPhone(ownerId, number, phone.id, req.companyId, input.country_code);
+      if (!contact || !Array.isArray(contact.assigned_to) || !contact.assigned_to.includes(req.userId)) {
+        throw new HTTP404Error({ message: 'Conversation is not assigned to you' });
+      }
     }
     next();
   } catch (error) { next(error); }

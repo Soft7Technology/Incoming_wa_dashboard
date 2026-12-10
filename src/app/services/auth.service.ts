@@ -1,3 +1,4 @@
+import { withAssignedInboxPermissions } from './contactAssignment.service';
 import { Knex } from 'knex';
 import UserModel from '../models/user.model';
 import CompanyModel from '../models/company.model';
@@ -114,8 +115,8 @@ class AuthService {
     let teamPermissions: string[] = [];
     let ownerId: string = user.id; // default: own data
     try {
-      const teamRow = await userTeamModel.findOne({ email: user.email, invite_status: 'accepted' });
-      if (teamRow?.permission) {
+      const teamRow = await userTeamModel.findOne({ email: user.email, company_id: user.company_id, invite_status: 'accepted' });
+      if (teamRow) {
         const perm = teamRow.permission;
         // Handle both flat array ["dashboard","inbox"] and legacy {nav:[...]} shape
         if (Array.isArray(perm)) {
@@ -131,14 +132,13 @@ class AuthService {
     // If the user has assigned contacts, automatically grant contacts navigation permission
     try {
       const assignedContactsCount = await db('contacts')
+        .where({ user_id: ownerId, company_id: user.company_id })
         .whereRaw('assigned_to @> ARRAY[?]::uuid[]', [user.id])
         .whereNull('deleted_at')
         .count('* as count')
         .first();
       const hasAssignedContacts = parseInt(String(assignedContactsCount?.count || 0)) > 0;
-      if (hasAssignedContacts && !teamPermissions.includes('contact') && !teamPermissions.includes('contacts')) {
-        teamPermissions.push('contact');
-      }
+      teamPermissions = withAssignedInboxPermissions(teamPermissions, hasAssignedContacts);
     } catch (err) {
       console.error("Error checking assigned contacts for permissions:", err);
     }

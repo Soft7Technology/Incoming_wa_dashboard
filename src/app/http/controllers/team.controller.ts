@@ -1,3 +1,4 @@
+import { withAssignedInboxPermissions } from '../../services/contactAssignment.service';
 import { Request, Response } from 'express';
 import { successResponse, errorResponse, tryCatchAsync } from '@surefy/utils/Controller';
 import { HttpStatusCode } from '@surefy/utils/HttpStatusCode';
@@ -112,7 +113,7 @@ class teamController {
 
     // If user is a team member, fetch permissions from user_team
     let permissions: string[] = [];
-    const teamRow = await db('user_team').where('email', user.email).where('invite_status', 'accepted').first();
+    const teamRow = await db('user_team').where({ email: user.email, company_id: req.companyId, invite_sent_by: req.ownerId ?? req.userId, invite_status: 'accepted' }).first();
 
     if (teamRow?.permission) {
       const perm = teamRow.permission;
@@ -126,19 +127,19 @@ class teamController {
     // If user has assigned contacts, include contact permission
     try {
       const assignedContactsCount = await db('contacts')
+        .where({ user_id: req.ownerId ?? req.userId, company_id: req.companyId })
         .whereRaw('assigned_to @> ARRAY[?]::uuid[]', [user.id])
         .whereNull('deleted_at')
         .count('* as count')
         .first();
       const hasAssignedContacts = parseInt(String(assignedContactsCount?.count || 0)) > 0;
-      if (hasAssignedContacts && !permissions.includes('contact') && !permissions.includes('contacts')) {
-        permissions.push('contact');
-      }
+      permissions = withAssignedInboxPermissions(permissions, hasAssignedContacts);
     } catch (err) {}
 
     return successResponse(req, res, 'Current user permissions', {
       permissions,
       role: user.role,
+      owner_id: req.ownerId ?? req.userId,
     });
   });
 

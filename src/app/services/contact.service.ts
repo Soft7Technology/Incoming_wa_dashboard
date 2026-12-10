@@ -1,3 +1,4 @@
+import { saveContactAssignment } from './contactAssignment.service';
 import MessageModel from '../models/message.model';
 import { parseStoredContactPhone, parseContactPhoneUpdate } from '../utils/importPhone';
 import planUsageService from './planUsage.service';
@@ -786,22 +787,8 @@ class ContactService {
     return contact ? presentContactFields(contact) : contact;
   }
 
-  async userAssignedContact(contactId: string, assigned_to: string) {
-    const contact = await ContactModel.findById(contactId);
-
-    let assignedTo = contact.assigned_to || [];
-
-    if (typeof assignedTo === 'string') {
-      assignedTo = JSON.parse(assignedTo);
-    }
-
-    const updatedAssignedTo = [...new Set([...assignedTo, assigned_to])];
-
-    return await db('contacts')
-      .where('id', contactId)
-      .update({
-        assigned_to: updatedAssignedTo
-      });
+  async userAssignedContact(contactId: string, assignedTo: unknown, ownerId: string, companyId: string) {
+    return saveContactAssignment(ownerId, companyId, contactId, assignedTo);
   }
 }
 

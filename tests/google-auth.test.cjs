@@ -1,6 +1,7 @@
 require('ts-node/register');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const assignmentPermissions = require('./helpers/background-database.cjs').loadSource('src/app/services/contactAssignment.service.ts');
 const crypto = require('node:crypto');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcrypt');
@@ -265,6 +266,7 @@ test('real Google verifier validates signature, audience, issuer, expiry, nonce 
 test('Google-only accounts cannot crash or authenticate through password login', async () => {
   class Unauthorized extends Error { constructor({ message }) { super(message); } }
   const auth = load('src/app/services/auth.service.ts', {
+    './contactAssignment.service': assignmentPermissions,
     '../models/user.model': { findByEmailOrPhone: async () => ({ id: 'user', password: null, status: 'active' }) },
     '../models/company.model': {}, '@surefy/exceptions/HTTP400Error': Unauthorized, '@surefy/exceptions/HTTP401Error': Unauthorized,
     '../utils': {}, '../models/passwordReset.model': {}, '../models/userPlans.model': {}, '../models/team.model': {},
@@ -325,12 +327,13 @@ test('password login and Google session issuance retain plan, owner, permissions
   let company = { id: 'company-a', status: 'active' };
   const updates = [];
   const auth = load('src/app/services/auth.service.ts', {
+    './contactAssignment.service': assignmentPermissions,
     '../models/user.model': { findByEmailOrPhone: async () => user, updateLastLogin: async (...args) => updates.push(args) },
     '../models/company.model': { findById: async () => company },
     '@surefy/exceptions/HTTP400Error': Unauthorized, '@surefy/exceptions/HTTP401Error': Unauthorized,
     '../utils': {}, '../models/passwordReset.model': {}, '../models/userPlans.model': { getUserPlan: async () => plan },
     '../models/team.model': { findOne: async () => ({ permission: ['INBOX'], invite_sent_by: 'team-owner' }) },
-    '@surefy/database': () => ({ whereRaw() { return this; }, whereNull() { return this; }, count() { return this; }, first: async () => ({ count: '0' }) }),
+    '@surefy/database': () => ({ where() { return this; }, whereRaw() { return this; }, whereNull() { return this; }, count() { return this; }, first: async () => ({ count: '0' }) }),
     '../models/companyDomain.model': {}, '../utils/passwordPolicy': {}, '../models/subscription.model': {}, '../utils/freeTrialPolicy': {},
   }).default;
   const normal = await auth.login({ identifier: user.email, password, domain_name: 'app.example.test' }, '192.0.2.1');

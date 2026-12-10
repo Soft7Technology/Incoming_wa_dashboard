@@ -1,5 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const assignmentPermissions = require('./helpers/background-database.cjs').loadSource('src/app/services/contactAssignment.service.ts');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const ts = require('typescript');
@@ -66,8 +67,9 @@ const codeFrom = grant => new URLSearchParams(new URL(grant.login_url).hash.slic
 
 test('real session issuer preserves target privileges, expires in 15 minutes and excludes credentials', async () => {
   let lastLoginWrites = 0, passwordWrites = 0;
-  const db = () => { const q = { whereRaw: () => q, whereNull: () => q, count: () => q, first: async () => ({ count: 0 }) }; return q; };
+  const db = () => { const q = { where: () => q, whereRaw: () => q, whereNull: () => q, count: () => q, first: async () => ({ count: 0 }) }; return q; };
   const deps = {
+    './contactAssignment.service': assignmentPermissions,
     '../models/user.model': { updateLastLogin: async () => lastLoginWrites++, update: async () => passwordWrites++ },
     '../models/company.model': { findById: async () => ({ id: companyId, name: 'Company', status: 'active', api_secret: 'private' }) },
     '../models/userPlans.model': { getUserPlan: async () => null },
